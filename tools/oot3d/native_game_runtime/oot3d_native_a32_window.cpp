@@ -8,6 +8,7 @@
 #include "oot3d/renderer/azahar_texture_pack.h"
 #include "fast/renderer3ds/pica_program_preparation.h"
 #include "oot3d_game_language_panel.h"
+#include "mm3d_code_addresses.h"
 #include "mm3d_f1_panels.h"
 #ifdef OOT3D_WHOLE_AOT_PRODUCT_MODE
 #include "oot3d_native_crash_diagnostics.h"
@@ -1953,7 +1954,7 @@ void MoveMm3dTatlAlert(oot3d::recomp::a32::MemoryBus &memory) {
   static bool isAlert = false;
   static uint32_t originalBits = 0, writtenBits = 0;
   uint32_t hud = 0, widget = 0, bits = 0, flags = 0, active = 0;
-  if (offset == 0.0F || !memory.Read32(0x006B7B8CU + 0x10U, &hud) || hud == 0U ||
+  if (offset == 0.0F || !memory.Read32(Oot3dNativeGame::Mm3dDataAddress(0x006B7B8CU) + 0x10U, &hud) || hud == 0U ||
       !memory.Read32(hud + 0x170U, &widget) || widget == 0U) {
     return;
   }
@@ -2005,7 +2006,7 @@ void ApplyNativeWidescreenProjectionPolicy(
     uint32_t pc, oot3d::recomp::a32::GuestState &state,
     oot3d::recomp::a32::MemoryBus &memory, void *user) {
   auto &runtime = *static_cast<NativeWidescreenProjectionState *>(user);
-  if (pc == 0x001F55CCU) {
+  if (pc == Oot3dNativeGame::Mm3dCodeAddress(0x001F55CCU)) {
     // TRIAEVUM_OBJECT_TRACE: Object find (objects r0, id r1) with no slot
     // holding that object, once per id and caller.
     static std::set<uint64_t> reported;
@@ -3315,10 +3316,13 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
 // Notebook (its buttons are touch only on the 3DS) the buttons of Project
 // Restoration, which the Omni UI prompts show: Y switches between events and
 // schedule, Select shows the event's place on the map, X sets the alarm.
+// With Project Restoration itself the game does all that: it gets the buttons
+// (and the D-pad, its quick transformations), only the bindable controls tap.
 bool ApplyMm3dMenuButtons(Oot3dNativeGame::NativeA32InputFrame &frame,
                           int screen, uint32_t *previousButtons,
                           uint32_t titleActions, uint32_t *previousTitleActions,
                           uint32_t menuCursor = 0, bool notebookSchedule = false) {
+  const bool restoration = Oot3dNativeGame::gMm3dRestoration;
   bool toggleMinimap = false;
   // The bindable touch-screen buttons (F1 > Controls): View, Ocarina, item
   // slots I/II, Masks, Notebook, minimap, then the Gear/Map/Items pages.
@@ -3327,6 +3331,12 @@ bool ApplyMm3dMenuButtons(Oot3dNativeGame::NativeA32InputFrame &frame,
     kMasksPage = 1U << 4U, kNotebookAction = 1U << 5U, kMinimap = 1U << 6U,
     kGearPage = 1U << 8U, kMapPage = 1U << 9U, kItemsPage = 1U << 10U,
   };
+  const uint32_t dpad = ThreeDsRecomp::Input::ButtonMask(ThreeDsRecomp::Input::Button::DpadUp) |
+                        ThreeDsRecomp::Input::ButtonMask(ThreeDsRecomp::Input::Button::DpadDown) |
+                        ThreeDsRecomp::Input::ButtonMask(ThreeDsRecomp::Input::Button::DpadLeft) |
+                        ThreeDsRecomp::Input::ButtonMask(ThreeDsRecomp::Input::Button::DpadRight);
+  // (Ocarina, Masks, Map and the minimap are on the controller's D-pad by default.)
+  if (restoration && (frame.Hid.Buttons & dpad) != 0U) titleActions &= ~(kOcarina | kMasksPage | kMapPage | kMinimap);
   const uint32_t titlePressed = titleActions & ~*previousTitleActions;
   *previousTitleActions = titleActions;
   if ((titlePressed & kMinimap) != 0U) {
@@ -3362,12 +3372,13 @@ bool ApplyMm3dMenuButtons(Oot3dNativeGame::NativeA32InputFrame &frame,
         Oot3dNativeGame::RequestTriAevumShortcutTouch(point.first, point.second);
       }
     }
-    if ((titleActions & 0x7FFU & ~(kNotebookAction | kMinimap)) != 0U) {
+    if (!restoration && (titleActions & 0x7FFU & ~(kNotebookAction | kMinimap)) != 0U) {
       // (The controller's D-pad is also the 3DS D-pad, for menus.)
-      buttons &= ~(ButtonMask(Button::DpadUp) | ButtonMask(Button::DpadDown) |
-                   ButtonMask(Button::DpadLeft) | ButtonMask(Button::DpadRight));
+      buttons &= ~dpad;
     }
-    if ((pressed & select) != 0U) {
+    if (restoration) {
+      // The game handles the rest.
+    } else if ((pressed & select) != 0U) {
       zr ? Oot3dNativeGame::RequestTriAevumShortcutTouch(162U, 220U)    // Map
          : Oot3dNativeGame::RequestTriAevumShortcutTouch(220U, 222U);   // Items
     } else if (zr && (pressed & start) != 0U) {
@@ -3379,7 +3390,9 @@ bool ApplyMm3dMenuButtons(Oot3dNativeGame::NativeA32InputFrame &frame,
     } else if (zr && (pressed & a) != 0U) {
       Oot3dNativeGame::RequestTriAevumShortcutTouch(27U, 208U);         // ocarina
     }
-    buttons &= ~(zr ? (select | start | x | y | a) : select);
+    if (!restoration) buttons &= ~(zr ? (select | start | x | y | a) : select);
+  } else if (restoration && (screen == kOcarinaScreen || screen == kNotebook)) {
+    // The game handles these screens' buttons.
   } else if (screen == kOcarinaScreen) {
     // Start / Select: the song list (its button, lower right, is touch only).
     if ((pressed & (start | select)) != 0U) {
@@ -3975,40 +3988,38 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
       // Majora's Mask 3D (v1.1): perspective frustum builder (left, right,
       // bottom, top, near, far in s0-s5; the screen rotation is a separate
       // call) and the rotated orthographic builder.
-      // Project Restoration's code.bin is a relinked build: its functions
-      // sit at other addresses (data and .bss are unchanged).
-      const bool restoration = manifest->Title.Variant == "restoration";
-      widescreenProjection.FrustumPc = restoration ? 0x00123010U : 0x00122FE8U;
-      widescreenProjection.OrthographicPc = restoration ? 0x00131838U : 0x00131810U;
+      Oot3dNativeGame::gMm3dRestoration = manifest->Title.Variant == "restoration";
+      widescreenProjection.FrustumPc = Oot3dNativeGame::Mm3dCodeAddress(0x00122FE8U);
+      widescreenProjection.OrthographicPc = Oot3dNativeGame::Mm3dCodeAddress(0x00131810U);
       widescreenProjection.FrustumAspect = 400.0F / 240.0F;
       widescreenProjection.Mm3dPlayCamera = std::getenv("TRIAEVUM_MM3D_LATE_CAMERA") == nullptr;
       if (Oot3dNativeGame::TriAevumWidescreenEnabled()) {
         blockEntryHooks.push_back(widescreenProjection.FrustumPc);
       }
       if (std::getenv("TRIAEVUM_NO_HD_PAUSE") == nullptr) {
-        widescreenProjection.PauseTextureSetupPc = restoration ? 0x00141D88U : 0x00141D44U;
+        widescreenProjection.PauseTextureSetupPc = Oot3dNativeGame::Mm3dCodeAddress(0x00141D44U);
         blockEntryHooks.push_back(widescreenProjection.PauseTextureSetupPc);
-        widescreenProjection.PauseCapturePc = restoration ? 0x00120608U : 0x001205E0U;
+        widescreenProjection.PauseCapturePc = Oot3dNativeGame::Mm3dCodeAddress(0x001205E0U);
         blockEntryHooks.push_back(widescreenProjection.PauseCapturePc);
       }
       if (std::getenv("TRIAEVUM_NO_CAPTURE_READBACK") == nullptr) {
-        widescreenProjection.CaptureDriverPc = restoration ? 0x00112358U : 0x0011232CU;
+        widescreenProjection.CaptureDriverPc = Oot3dNativeGame::Mm3dCodeAddress(0x0011232CU);
         blockEntryHooks.push_back(widescreenProjection.CaptureDriverPc);
       }
-      if (!restoration) {
-        widescreenProjection.LayoutPassPc = 0x001267E8U;
-        blockEntryHooks.push_back(widescreenProjection.LayoutPassPc);
-        widescreenProjection.PlayCalcPc = 0x0014F550U;  // GameState+0x104 of the play state
-        widescreenProjection.Cheats = mm3dCheats.get();
-        widescreenProjection.MouseCameraX = &mm3dMouseCameraX;
-        widescreenProjection.MouseCameraY = &mm3dMouseCameraY;
-        blockEntryHooks.push_back(widescreenProjection.PlayCalcPc);
-        // TRIAEVUM_OBJECT_TRACE: object lookups that find nothing (tests).
-        if (std::getenv("TRIAEVUM_OBJECT_TRACE") != nullptr) blockEntryHooks.push_back(0x001F55CCU);
-      }
+      widescreenProjection.LayoutPassPc = Oot3dNativeGame::Mm3dCodeAddress(0x001267E8U);
+      blockEntryHooks.push_back(widescreenProjection.LayoutPassPc);
+      // GameState+0x104 of the play state
+      widescreenProjection.PlayCalcPc = Oot3dNativeGame::Mm3dCodeAddress(0x0014F550U);
+      widescreenProjection.Cheats = mm3dCheats.get();
+      widescreenProjection.MouseCameraX = &mm3dMouseCameraX;
+      widescreenProjection.MouseCameraY = &mm3dMouseCameraY;
+      blockEntryHooks.push_back(widescreenProjection.PlayCalcPc);
+      // TRIAEVUM_OBJECT_TRACE: object lookups that find nothing (tests).
+      if (std::getenv("TRIAEVUM_OBJECT_TRACE") != nullptr)
+        blockEntryHooks.push_back(Oot3dNativeGame::Mm3dCodeAddress(0x001F55CCU));
       // Each draw carries the model instance that submitted it, so frame
       // interpolation pairs a model with itself whatever the draw order.
-      if (!restoration && std::getenv("TRIAEVUM_NO_MODEL_IDENTITY") == nullptr) {
+      if (std::getenv("TRIAEVUM_NO_MODEL_IDENTITY") == nullptr) {
         picaCompositionTracker.EnableMm3dModelInstances();
         picaFrontend.SetCompositionAddressResolver(&picaCompositionTracker);
         const auto modelHooks = Oot3dNativeGame::Mm3dNativePicaCompositionHookPcs();
@@ -5440,7 +5451,6 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
   // -> upper-screen place). N / ZL+Select show or hide the minimap.
   static const bool noMinimap = std::getenv("TRIAEVUM_NO_MINIMAP") != nullptr;
   bool minimapShown = !noMinimap && (mm3dButtonLabels == nullptr || mm3dButtonLabels->MinimapShown());
-  const bool mm3dRestoration = manifest->Title.Variant == "restoration";
   // The slot buttons: the icon box on the lower screen (cut from a HUD layer
   // that leaves out the HUD atlas and the slot frames: the item icons
   // alone), the center in the HUD (upper-screen heights from the right edge
@@ -5458,16 +5468,8 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
       {268.0F, 8.0F, 312.0F, 52.0F, 0.07F, 0.185F, 0.08F, 0.215F},      // right: item slot I
       {268.0F, 189.0F, 312.0F, 233.0F, 0.18F, 0.28F, 0.455F, 0.215F},   // bottom: item slot II
   }};
-  const auto mm3dHudParts = [mm3dRestoration](bool minimap) {
+  const auto mm3dHudParts = [](bool minimap) {
     std::vector<Oot3dNativeGame::TriAevumHudPart> parts;
-    if (mm3dRestoration) {
-      // Project Restoration draws the HUD on the upper screen itself.
-      if (minimap) {
-        parts.push_back({.SourceX0 = 66.0F, .SourceY0 = 40.0F, .SourceX1 = 256.0F, .SourceY1 = 204.0F,
-                         .DestinationX = -0.015F, .DestinationY = -0.16F, .DestinationWidth = 0.36F, .Map = true});
-      }
-      return parts;
-    }
     // Hearts/magic and rupees in the corners, the item slots as a diamond
     // in the top right (X top, Y left, I right, II bottom).
     parts = {
@@ -6290,7 +6292,7 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
           // Title (intro, attract and logo): of the lower screen only its
           // "PRESS START", under the logo where the gameplay HUD parts would
           // have cut it into the minimap's corner.
-          constexpr uint32_t kTitleScreen = 0x006F7FBCU;
+          const uint32_t kTitleScreen = Oot3dNativeGame::Mm3dDataAddress(0x006F7FBCU);
           titleShown = shown == kTitleScreen;
           if (titleShown && mm3dAppliedHud != 3 &&
               std::getenv("TRIAEVUM_KEEP_HUD") == nullptr) {
@@ -6301,7 +6303,7 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
                   .DestinationY = 0.732F, .DestinationWidth = 0.36F * 320.0F / 168.0F, .CenterX = true}});
           }
           // File select (outside the play state, not in the list).
-          constexpr uint32_t kFileSelectScreen = 0x006F79DCU;
+          const uint32_t kFileSelectScreen = Oot3dNativeGame::Mm3dDataAddress(0x006F79DCU);
           menuLayout = shown == kFileSelectScreen;
           fileSelectShown = menuLayout;
           for (uint32_t index = 0; index < 8U && shown != 0U; ++index) {
@@ -6357,16 +6359,15 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
         // and the HUD parts cut that into the corners (an item grid).
         const bool returnToStart =
             std::find(shownLowerLayouts.begin(), shownLowerLayouts.end(), "ReturnToStart") != shownLowerLayouts.end();
-        if (returnToStart && !mm3dRestoration && mm3dAppliedHud != 2 &&
+        if (returnToStart && mm3dAppliedHud != 2 &&
             std::getenv("TRIAEVUM_KEEP_HUD") == nullptr) {
           mm3dAppliedHud = 2;
           Oot3dNativeGame::SetTriAevumHudParts({});
         }
         if (mm3dButtonLabels && !noMinimap && minimapShown != mm3dButtonLabels->MinimapShown()) {
           minimapShown = !minimapShown;
-          if (mm3dRestoration) Oot3dNativeGame::SetTriAevumHudParts(mm3dHudParts(minimapShown));
         }
-        if (mm3dScreen == 1 && !mm3dRestoration && !returnToStart) {
+        if (mm3dScreen == 1 && !returnToStart) {
           auto &memory = process.Memory();
           uint32_t context = 0, game = 0, type = 0, player = 0, flags1 = 0;
           bool cutscene = false;
@@ -7035,7 +7036,7 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
           }
         }
         if (foreignTitle && manifest->Title.Id == "mm3d" &&
-            ApplyMm3dMenuButtons(inputFrame, mm3dRestoration ? -1 : mm3dScreen,
+            ApplyMm3dMenuButtons(inputFrame, mm3dScreen,
                                  &mm3dPreviousButtons, physicalInputFrame.TitleActions,
                                  &mm3dPreviousTitleActions, mm3dMenuCursor,
                                  std::find(shownLowerLayouts.begin(), shownLowerLayouts.end(),

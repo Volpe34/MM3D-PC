@@ -1645,6 +1645,23 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvc(
         mSvcEvents.push_back(std::move(event));
         return {NativeA32HostAction::Resume};
     }
+    case 0x3D: {  // OutputDebugString(text, size): Project Restoration's messages
+        event.Name = "OutputDebugString";
+        static const bool print = std::getenv("TRIAEVUM_GUEST_DEBUG") != nullptr;
+        if (print) {
+            std::string text;
+            for (uint32_t index = 0; index < std::min(state.r[1], 1024U); ++index) {
+                uint8_t byte = 0;
+                if (!memory.Read8(state.r[0] + index, &byte)) break;
+                text.push_back(static_cast<char>(byte));
+            }
+            std::fprintf(stderr, "[guest] %s\n", text.c_str());
+        }
+        state.r[0] = kResultSuccess;
+        event.Handled = true;
+        mSvcEvents.push_back(std::move(event));
+        return {NativeA32HostAction::Resume};
+    }
     case 0x2D: {
         const auto portName = ReadGuestCString(memory, state.r[1], 11);
         event.Name = portName.has_value() ? "ConnectToPort:" + *portName
