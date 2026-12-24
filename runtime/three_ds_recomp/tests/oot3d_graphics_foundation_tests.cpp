@@ -2776,6 +2776,7 @@ TEST(Oot3dPicaScanout, PolicyCopiesViewAndArtSettings) {
     input.Effects.ToonStyle.OutlineWidth = 2.5F;
     input.Effects.ToonStyle.OutlineTint = {0.2F, 0.3F, 0.4F};
     input.Effects.ReflectionStrength = 0.75F;
+    input.Picture = {1.1F, 1.2F, 0.8F, 1.3F};
     Fast::Oot3d::PerspectiveViewState perspective;
     perspective.Projection[0] = 1.25F;
     perspective.Projection[5] = 2.0F;
@@ -2794,6 +2795,10 @@ TEST(Oot3dPicaScanout, PolicyCopiesViewAndArtSettings) {
     EXPECT_FLOAT_EQ(output.OutlineWidth, 2.5F * 720.0F / 1080.0F);
     EXPECT_FLOAT_EQ(output.OutlineColor[1], 0.3F);
     EXPECT_FLOAT_EQ(output.ReflectionStrength, 0.75F);
+    EXPECT_FLOAT_EQ(output.PictureBrightness, 1.1F);
+    EXPECT_FLOAT_EQ(output.PictureContrast, 1.2F);
+    EXPECT_FLOAT_EQ(output.PictureSaturation, 0.8F);
+    EXPECT_FLOAT_EQ(output.PictureGamma, 1.3F);
     EXPECT_EQ(output.HiZMipCount, 11U);
     EXPECT_FLOAT_EQ(output.ProjectionScaleX, 1.25F);
     EXPECT_FLOAT_EQ(output.ProjectionScaleY, 2.0F);

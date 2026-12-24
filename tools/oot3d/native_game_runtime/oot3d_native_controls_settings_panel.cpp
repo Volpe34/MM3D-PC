@@ -624,7 +624,17 @@ class NativeControlsSettingsPanel final
 
   void DrawFreeCamera() {
     if (mTopScreen == nullptr) {
-      ImGui::TextDisabled("TopScreen profile is not active");
+      // MM3D: the game's own camera, turned by the mouse as by the right stick.
+      bool changed = ImGui::Checkbox("Turn the camera with the mouse", &mControlDraft.MouseCamera);
+      ImGui::BeginDisabled(!mControlDraft.MouseCamera);
+      changed |= ControlWidgets::SliderFloat(
+          "Mouse camera sensitivity", &mControlDraft.MouseFreeCameraUnitsPerPixel,
+          0.25F, 16.0F, "%.2f", ImGuiSliderFlags_Logarithmic);
+      changed |= ImGui::Checkbox("Invert mouse camera Y", &mControlDraft.MouseCameraInvertY);
+      ImGui::EndDisabled();
+      ImGui::TextWrapped("The pointer is captured during gameplay; F2 releases it (to click the "
+                         "minimap or the item buttons). Menus always use the pointer.");
+      if (changed) MarkCustom(mControlDraft, mControlDirty);
       return;
     }
     DrawTopScreenCameraBehavior(mTopDraft);

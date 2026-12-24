@@ -273,6 +273,8 @@ struct PicaHudLayerRule {
     uint32_t OverlayDepthPhysicalAddress = 0;
     std::vector<uint64_t> ExcludedTextureHashes;
     std::vector<uint32_t> ExcludedTextureAddresses;
+    // Native texture sizes (width, height) left out of the layer.
+    std::vector<std::pair<uint32_t, uint32_t>> ExcludedTextureSizes;
     // Layer slot (each an independent rule).
     uint32_t Slot = 0;
     // The draws leave the screen (only the layer has them).
@@ -287,7 +289,7 @@ struct PicaHudLayerRule {
     // with copy transform 32 for straight alpha.
     bool CoverageAlpha = false;
 };
-inline constexpr uint32_t kPicaHudLayerSlots = 3U;
+inline constexpr uint32_t kPicaHudLayerSlots = 4U;
 
 class PicaRenderBackend {
   public:

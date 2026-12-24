@@ -85,6 +85,10 @@ struct NativeControlConfig {
   NativeMotionSource FreeCameraSource = NativeMotionSource::Mouse;
   float MouseAimDegreesPerPixel = 0.35F;
   float MouseFreeCameraUnitsPerPixel = 4.0F;
+  // MM3D: the mouse turns the game's camera in gameplay (else it is the
+  // touch screen's pointer everywhere).
+  bool MouseCamera = false;
+  bool MouseCameraInvertY = false;
   float RightStickAimMaximumDegreesPerSecond = 180.0F;
   // The game's camera turn speed from the right stick (MM3D: a multiplier
   // of the stick the camera reads, 1 = the original).

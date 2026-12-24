@@ -366,6 +366,9 @@ bool DecodeNativeControlConfig(const nlohmann::json& document,
         camera.value("mouse_units_per_pixel",
                      parsed.MouseFreeCameraUnitsPerPixel);
     parsed.FreeCameraSource = ThreeDsRecomp::Input::NormalizeCameraSource(parsed.FreeCameraSource);
+    parsed.MouseCamera = camera.value("mouse_camera", parsed.MouseCamera);
+    parsed.MouseCameraInvertY =
+        camera.value("mouse_camera_invert_y", parsed.MouseCameraInvertY);
   }
 
   if (document.contains("calibration")) {
@@ -734,7 +737,9 @@ bool SerializeNativeControlConfigText(const NativeControlConfig& config,
       {"free_camera",
        {{"source", NativeMotionSourceName(ThreeDsRecomp::Input::NormalizeCameraSource(config.FreeCameraSource))},
         {"mouse_units_per_pixel",
-         config.MouseFreeCameraUnitsPerPixel}}},
+         config.MouseFreeCameraUnitsPerPixel},
+        {"mouse_camera", config.MouseCamera},
+        {"mouse_camera_invert_y", config.MouseCameraInvertY}}},
       {"calibration",
        {{"gyroscope_bias_dps", config.GyroscopeBiasDegreesPerSecond},
         {"accelerometer_neutral", config.AccelerometerNeutral},

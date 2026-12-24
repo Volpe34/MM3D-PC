@@ -48,13 +48,13 @@ PicaScanoutPushConstants BuildPicaScanoutPushConstants(
     output.Reflections =
         static_cast<uint32_t>(input.ReflectionsAvailable && !effectsBaked);
     output.ReflectionStrength = input.Effects.ReflectionStrength;
-    output.ReflectionMaxDistance = input.Effects.ReflectionMaxDistance;
-    output.ReflectionThickness = input.Effects.ReflectionThickness;
-    output.ReflectionEdgeFade = input.Effects.ReflectionEdgeFade;
     output.ReflectionMaxSteps = input.Effects.ReflectionMaxSteps;
     output.HiZMipCount = std::max(input.HiZMipCount, 1U);
     output.ReflectionDebug = input.Effects.ReflectionDebugView;
-    output.ReflectionRoughnessBias = input.Effects.ReflectionRoughnessBias;
+    output.PictureBrightness = input.Picture.Brightness;
+    output.PictureContrast = input.Picture.Contrast;
+    output.PictureSaturation = input.Picture.Saturation;
+    output.PictureGamma = input.Picture.Gamma;
     if (input.Perspective.has_value()) {
         output.ProjectionScaleX = input.Perspective->Projection[0];
         output.ProjectionScaleY = input.Perspective->Projection[5];
@@ -104,9 +104,9 @@ layout(push_constant) uniform ScanoutState {
     float outline_opacity;
     float outline_normal_sensitivity;
     float reflection_strength;
-    float reflection_max_distance;
-    float reflection_thickness;
-    float reflection_edge_fade;
+    float picture_brightness;
+    float picture_contrast;
+    float picture_saturation;
     uint reflections;
     uint reflection_max_steps;
     uint hiz_mip_count;
@@ -117,8 +117,8 @@ layout(push_constant) uniform ScanoutState {
     float projection_offset_y;
     float near_plane;
     float far_plane;
-    float reflection_roughness_bias;
-    float reflection_normal_reject;
+    float picture_gamma;
+    float reserved;
     uint input_linear;
     uint encode_srgb;
     float outline_softness;
@@ -203,6 +203,22 @@ vec4 oot3d_compose_at(vec2 uv) {
         diagnosticMode.value_or(PicaGuideDiagnosticMode()));
     source += R"glsl(
 
+// The player's picture settings, in display (sRGB) space so that the sliders
+// behave alike whatever the working color space is.
+vec3 oot3d_adjust_picture(vec3 color) {
+    if (scanout.picture_brightness == 1.0 && scanout.picture_contrast == 1.0 &&
+        scanout.picture_saturation == 1.0 && scanout.picture_gamma == 1.0)
+        return color;
+    bool linear_color = scanout.input_linear != 0u;
+    if (linear_color) color = oot3d_linear_to_srgb(color);
+    color = pow(max(color, vec3(0.0)), vec3(1.0 / scanout.picture_gamma));
+    color = (color - 0.5) * scanout.picture_contrast + 0.5;
+    color *= scanout.picture_brightness;
+    float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
+    color = clamp(mix(vec3(luma), color, scanout.picture_saturation), 0.0, 1.0);
+    return linear_color ? oot3d_srgb_to_linear(color) : color;
+}
+
 void main() {
     vec2 source_uv = vec2(1.0 - output_uv.y, output_uv.x);
     if (scanout.flip_y != 0u) source_uv.y = 1.0 - source_uv.y;
@@ -213,6 +229,7 @@ void main() {
     vec4 center = oot3d_compose_at(source_uv);
     if (scanout.aa_mode == 1u) output_color = oot3d_fxaa(source_uv, center);
     else output_color = center;
+    output_color.rgb = oot3d_adjust_picture(output_color.rgb);
     if(scanout.encode_srgb!=0u)
         output_color.rgb=oot3d_linear_to_srgb(output_color.rgb);
 }

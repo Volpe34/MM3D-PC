@@ -19,6 +19,7 @@
 #include "ship/controller/controldeck/ControlDeck.h"
 #include "ship/window/FileDropMgr.h"
 #include "fast/backends/gfx_sdl.h"
+#include "fast/backends/window_placement.h"
 
 #ifdef __OpenBSD__
 #include <sys/sysctl.h>
@@ -227,6 +228,8 @@ const SDL_Scancode scancode_rmapping_nonextended[][2] = { { SDL_SCANCODE_KP_7, S
 GfxWindowBackendSDL2::~GfxWindowBackendSDL2() {
 }
 
+static void KeepWindowTitleBarReachable(SDL_Window* window, int32_t& posX, int32_t& posY, int32_t width);
+
 void GfxWindowBackendSDL2::SetFullscreenImpl(bool on, bool call_callback) {
     if (mFullScreen == on) {
         return;
@@ -281,6 +284,7 @@ void GfxWindowBackendSDL2::SetFullscreenImpl(bool on, bool call_callback) {
             posX = 100;
             posY = 100;
         }
+        KeepWindowTitleBarReachable(mWnd, posX, posY, mWindowWidth);
         SDL_SetWindowPosition(mWnd, posX, posY);
         SDL_SetWindowSize(mWnd, mWindowWidth, mWindowHeight);
     }
@@ -335,6 +339,39 @@ static void EnsureWindowPositionIsVisible(int32_t& posX, int32_t& posY, uint32_t
     const int32_t visibleHeight = std::min<int32_t>(static_cast<int32_t>(height), primaryBounds.h);
     posX = primaryBounds.x + std::max<int32_t>(0, (primaryBounds.w - visibleWidth) / 2);
     posY = primaryBounds.y + std::max<int32_t>(0, (primaryBounds.h - visibleHeight) / 2);
+}
+
+// Position for a windowed (decorated) window of this size: see window_placement.h.
+static void KeepWindowTitleBarReachable(SDL_Window* window, int32_t& posX, int32_t& posY, int32_t width) {
+#if !defined(__ANDROID__) && !defined(__IOS__) && !defined(__SWITCH__)
+    if (window == nullptr || (SDL_GetWindowFlags(window) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_BORDERLESS)) != 0) {
+        return;
+    }
+    // The display under the middle of the title bar, else the window's own.
+    const SDL_Point middle{ posX + width / 2, posY };
+    int display = -1;
+    for (int index = 0; index < SDL_GetNumVideoDisplays(); ++index) {
+        SDL_Rect bounds;
+        if (SDL_GetDisplayBounds(index, &bounds) == 0 && SDL_PointInRect(&middle, &bounds)) {
+            display = index;
+            break;
+        }
+    }
+    if (display < 0) {
+        display = std::max(SDL_GetWindowDisplayIndex(window), 0);
+    }
+    SDL_Rect usable;
+    if (SDL_GetDisplayUsableBounds(display, &usable) != 0) {
+        return;
+    }
+    int titleBar = 0;
+    if (SDL_GetWindowBordersSize(window, &titleBar, nullptr, nullptr, nullptr) != 0) {
+        titleBar = 0;
+    }
+    Fast::KeepTitleBarReachable(posX, posY, width, titleBar, { usable.x, usable.y, usable.w, usable.h });
+#else
+    (void)window, (void)posX, (void)posY, (void)width;
+#endif
 }
 
 #define FRAME_INTERVAL_US_NUMERATOR 1000000
@@ -493,6 +530,16 @@ void GfxWindowBackendSDL2::Init(const char* gameName, const char* gfxApiName, bo
         posX = 100;
         posY = 100;
         SDL_SetWindowPosition(mWnd, posX, posY);
+    } else if (!startFullScreen) {
+        int32_t currentX = 0;
+        int32_t currentY = 0;
+        SDL_GetWindowPosition(mWnd, &currentX, &currentY);
+        posX = currentX;
+        posY = currentY;
+        KeepWindowTitleBarReachable(mWnd, posX, posY, mWindowWidth);
+        if (posX != currentX || posY != currentY) {
+            SDL_SetWindowPosition(mWnd, posX, posY);
+        }
     }
 
     if (mUsesVulkan) {
@@ -701,6 +748,7 @@ void GfxWindowBackendSDL2::SetDimensions(uint32_t width, uint32_t height, int32_
     mWindowWidth = width;
     mWindowHeight = height;
     if (mWnd) {
+        KeepWindowTitleBarReachable(mWnd, posX, posY, mWindowWidth);
         SDL_SetWindowPosition(mWnd, posX, posY);
         SDL_SetWindowSize(mWnd, mWindowWidth, mWindowHeight);
     }

@@ -34,6 +34,7 @@ struct TriAevumScreenRect {
 struct TriAevumScreenCrop {
   TriAevumScreenRect Source;
   TriAevumScreenRect Destination;
+  bool Map = false;  // see TriAevumHudPart
 };
 
 struct TriAevumScreenPlacements {
@@ -63,6 +64,10 @@ struct TriAevumHudPart {
   // DestinationX in upper-screen heights (a place that keeps its distance
   // from the edge whatever the aspect ratio).
   bool HeightUnitsX = false;
+  // Cut from the lower screen's layer that keeps the area map (the minimap).
+  bool Map = false;
+  // Centred across the upper screen (DestinationX unused).
+  bool CenterX = false;
 };
 void SetTriAevumHudParts(std::vector<TriAevumHudPart> parts);
 // Parts of both screens composed into one for menus (single screen).

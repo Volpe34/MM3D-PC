@@ -209,6 +209,8 @@ class ButtonLabelPanel final : public Fast::Oot3d::GraphicsSettingsPanelTab {
           mSavedRevision(mEditor->Revision()) {}
     const char* Label() const noexcept override { return "Buttons"; }
     void Draw() override {
+        bool minimap = mEditor->MinimapShown();
+        if (ImGui::Checkbox("Show the minimap", &minimap)) mEditor->SetMinimapShown(minimap);
         ImGui::TextWrapped("The letters on the item buttons (top right of the screen, and the row in the "
                            "Items and Masks menus).");
         ImGui::Checkbox("Edit with the mouse", &mMouseEditing);
@@ -558,6 +560,7 @@ Mm3dButtonLabelEditor::Mm3dButtonLabelEditor(std::filesystem::path path) : mPath
             const auto doc = nlohmann::json::parse(file);
             if (doc.value("format", "") != "triaevum_mm3d_button_labels_v1")
                 throw std::runtime_error("unsupported button label file");
+            mMinimapShown = doc.value("minimap", true);
             const auto& labels = doc.at("labels");
             for (size_t slot = 0; slot < mLabels.size() && slot < labels.size(); ++slot) {
                 mLabels[slot].OffsetX = std::clamp(labels[slot].value("x", 0.0F), -0.6F, 0.8F);
@@ -594,7 +597,7 @@ bool Mm3dButtonLabelEditor::Save() {
     std::error_code error;
     if (!mPath.parent_path().empty()) std::filesystem::create_directories(mPath.parent_path(), error);
     const auto saved = Ship::WriteConfigFileAtomically(
-        mPath, nlohmann::json{{"format", "triaevum_mm3d_button_labels_v1"}, {"labels", labels}}.dump(2));
+        mPath, nlohmann::json{{"format", "triaevum_mm3d_button_labels_v1"}, {"minimap", MinimapShown()}, {"labels", labels}}.dump(2));
     mError = saved.Error;
     return saved.Success;
 }

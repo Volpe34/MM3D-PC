@@ -66,6 +66,9 @@ class Mm3dButtonLabelEditor {
     Mm3dButtonLabelLayout Label(int slot) const;
     void SetLabel(int slot, const Mm3dButtonLabelLayout& layout);
     uint32_t Revision() const { return mRevision.load(); }
+    // The minimap under the hearts (also the Minimap button).
+    bool MinimapShown() const { return mMinimapShown.load(); }
+    void SetMinimapShown(bool shown) { if (mMinimapShown.exchange(shown) != shown) ++mRevision; }
     bool Save();
     const std::string& Error() const { return mError; }
 
@@ -83,6 +86,7 @@ class Mm3dButtonLabelEditor {
     std::array<std::string, 4> mSpriteLabels{};
     std::array<bool, 4> mVisible{};
     std::atomic<uint32_t> mRevision{1};
+    std::atomic<bool> mMinimapShown{true};
     std::string mError;
 };
 

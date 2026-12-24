@@ -403,6 +403,10 @@ struct NativeWidescreenProjectionState {
   float CameraStickSpeed = 1.0F;
   // MM3D: F1 > Cheats, applied there too (once per game frame).
   Oot3dNativeGame::Mm3dCheats *Cheats = nullptr;
+  // MM3D: mouse movement for the camera (stick units; x right, y up), added
+  // by the host loop and used up by the next game frame.
+  std::atomic<float> *MouseCameraX = nullptr;
+  std::atomic<float> *MouseCameraY = nullptr;
   // MM3D: the layout draw manager's per-pass function (manager in r0, after
   // mm3d-dekui): the names of the layouts queued for the lower screen.
   uint32_t LayoutPassPc = 0;
@@ -2032,6 +2036,15 @@ void ApplyNativeWidescreenProjectionPolicy(
             memory.Write32(gctx + offset, std::bit_cast<uint32_t>(std::bit_cast<float>(bits) * runtime.CameraStickSpeed));
         }
       }
+      if (runtime.MouseCameraX != nullptr && runtime.MouseCameraY != nullptr) {
+        const std::pair<uint32_t, float> axes[]{{0x80U, runtime.MouseCameraX->exchange(0.0F)},
+                                                {0x84U, runtime.MouseCameraY->exchange(0.0F)}};
+        for (const auto &[offset, units] : axes) {
+          uint32_t bits = 0;
+          if (units != 0.0F && memory.Read32(gctx + offset, &bits))
+            memory.Write32(gctx + offset, std::bit_cast<uint32_t>(std::bit_cast<float>(bits) + units));
+        }
+      }
       if (runtime.Cheats != nullptr) Oot3dNativeGame::ApplyMm3dCheats(*runtime.Cheats, memory, gctx);
       static FILE *cameraSpeedTrace = [] {
         const char *path = std::getenv("TRIAEVUM_CAMERA_YAW_TRACE");
@@ -2993,6 +3006,10 @@ struct NativeControlPollingState {
       PendingPressedActions{};
   int64_t PendingMouseDeltaX = 0;
   int64_t PendingMouseDeltaY = 0;
+  // MM3D's mouse camera is on for this poll; the movement it collected.
+  bool MouseCamera = false;
+  int64_t MouseCameraDeltaX = 0;
+  int64_t MouseCameraDeltaY = 0;
   double PendingInputSeconds = 0.0;
   bool GameplayMouseOwned = false;
   uint64_t MouseEligiblePolls = 0;
@@ -3150,7 +3167,7 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
   }
 
   const bool sourceUsesMouse =
-      config.NativeAimSource == NativeMotionSource::Mouse ||
+      pollingState.MouseCamera || config.NativeAimSource == NativeMotionSource::Mouse ||
       config.NativeAimSource == NativeMotionSource::Automatic ||
       (topScreenUiProfile && topScreenFreeCameraEnabled &&
        (config.FreeCameraSource == NativeMotionSource::Mouse ||
@@ -3159,7 +3176,8 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
       nativeFrontendTouchEnabled, hostGuiVisible, config.MouseEnabled,
       sourceUsesMouse);
   const bool wasCaptured = window.IsMouseCaptured();
-  window.SetMouseCapture(gameplayMouseEligible && config.CaptureMouseInGameplay);
+  window.SetMouseCapture(gameplayMouseEligible &&
+                         (config.CaptureMouseInGameplay || pollingState.MouseCamera));
   window.SetCursorVisibility(!window.IsMouseCaptured());
   const bool gameplayMouseOwned = gameplayMouseEligible && !window.IsMouseCaptureReleased();
   bool mouseCaptureChanged =
@@ -3175,6 +3193,10 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
   const auto mouseDelta = window.GetMouseDelta();
   pollingState.MouseMovementPolls += mouseDelta.x != 0 || mouseDelta.y != 0 ? 1U : 0U;
   if (gameplayMouseOwned && !mouseCaptureChanged) {
+    if (pollingState.MouseCamera) {
+      pollingState.MouseCameraDeltaX += mouseDelta.x;
+      pollingState.MouseCameraDeltaY += mouseDelta.y;
+    }
     pollingState.PendingMouseDeltaX += mouseDelta.x;
     pollingState.PendingMouseDeltaY += mouseDelta.y;
     if (guestRefreshWillConsume) {
@@ -3639,6 +3661,12 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
   // MM3D's F1 > Warp and F1 > Buttons.
   std::shared_ptr<Oot3dNativeGame::Mm3dWarpRequest> mm3dWarpRequest;
   std::shared_ptr<Oot3dNativeGame::Mm3dButtonLabelEditor> mm3dButtonLabels;
+  // Mouse camera (MM3D): movement waiting for the next game frame, and the
+  // stick units of one pixel at sensitivity 1. The game turns 0.13 degrees per
+  // pixel at the default sensitivity (4), however fast the mouse moves.
+  std::atomic<float> mm3dMouseCameraX{0.0F};
+  std::atomic<float> mm3dMouseCameraY{0.0F};
+  constexpr float kMm3dMouseCameraStickUnits = 0.5F;
   std::shared_ptr<Oot3dNativeGame::Mm3dCheats> mm3dCheats;
   // A title other than OoT3D runs without the OoT3D ports, hooks and UI
   // semantics, which are all keyed by OoT3D code and data addresses.
@@ -3972,6 +4000,8 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
         blockEntryHooks.push_back(widescreenProjection.LayoutPassPc);
         widescreenProjection.PlayCalcPc = 0x0014F550U;  // GameState+0x104 of the play state
         widescreenProjection.Cheats = mm3dCheats.get();
+        widescreenProjection.MouseCameraX = &mm3dMouseCameraX;
+        widescreenProjection.MouseCameraY = &mm3dMouseCameraY;
         blockEntryHooks.push_back(widescreenProjection.PlayCalcPc);
         // TRIAEVUM_OBJECT_TRACE: object lookups that find nothing (tests).
         if (std::getenv("TRIAEVUM_OBJECT_TRACE") != nullptr) blockEntryHooks.push_back(0x001F55CCU);
@@ -5408,7 +5438,8 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
   // MM3D lower-screen parts on the upper screen: hearts/magic, rupees, the
   // I/X/Y/II item slots and the area map as a minimap (lower-screen pixels
   // -> upper-screen place). N / ZL+Select show or hide the minimap.
-  bool minimapShown = std::getenv("TRIAEVUM_NO_MINIMAP") == nullptr;
+  static const bool noMinimap = std::getenv("TRIAEVUM_NO_MINIMAP") != nullptr;
+  bool minimapShown = !noMinimap && (mm3dButtonLabels == nullptr || mm3dButtonLabels->MinimapShown());
   const bool mm3dRestoration = manifest->Title.Variant == "restoration";
   // The slot buttons: the icon box on the lower screen (cut from a HUD layer
   // that leaves out the HUD atlas and the slot frames: the item icons
@@ -5432,7 +5463,8 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
     if (mm3dRestoration) {
       // Project Restoration draws the HUD on the upper screen itself.
       if (minimap) {
-        parts.push_back({66.0F, 40.0F, 256.0F, 204.0F, -0.015F, -0.16F, 0.36F});
+        parts.push_back({.SourceX0 = 66.0F, .SourceY0 = 40.0F, .SourceX1 = 256.0F, .SourceY1 = 204.0F,
+                         .DestinationX = -0.015F, .DestinationY = -0.16F, .DestinationWidth = 0.36F, .Map = true});
       }
       return parts;
     }
@@ -5453,7 +5485,8 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
       });
     }
     if (minimap) {
-      parts.push_back({66.0F, 40.0F, 256.0F, 204.0F, 0.015F, 0.16F, 0.36F});
+      parts.push_back({.SourceX0 = 66.0F, .SourceY0 = 40.0F, .SourceX1 = 256.0F, .SourceY1 = 204.0F,
+                       .DestinationX = 0.015F, .DestinationY = 0.16F, .DestinationWidth = 0.36F, .Map = true});
     }
     return parts;
   };
@@ -5501,6 +5534,15 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
   // with the button labels and the slot frames left out) for the slot buttons.
   constexpr uint32_t kSlotIconLayerColorAddress = 0x18F00000U;
   bool slotIconLayerApplied = false;
+  // Layer slot 3 holds the lower screen with the area map, for the minimap
+  // only: the map covers the whole lower screen, so in the other layers it
+  // showed behind the hearts, the rupees and the item icons. Its 512x1024
+  // sheet differs per area and is told apart by its size.
+  // (0x18A00005 is the frozen pause image.)
+  constexpr uint32_t kMapLayerColorAddress = 0x18B00000U;
+  const std::vector<std::pair<uint32_t, uint32_t>> kMapSheetSizes{{512U, 1024U}};
+  bool mapLayerEnabled = false;
+  uint64_t mapLayerDrawsWhenEnabled = 0;
   // The lower-screen HUD rule (gameplay exclusions; menus keep item icons).
   Fast::Renderer3ds::PicaHudLayerRule lowerHudRule;
   const bool hudLayerEnabled = foreignTitle && manifest->Title.Id == "mm3d" &&
@@ -5529,6 +5571,7 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
       }
       start = end + 1;
     }
+    rule.ExcludedTextureSizes = kMapSheetSizes;
     api.SetPicaHudLayerRule(rule);
     lowerHudRule = rule;
     if (mm3dSlotButtonsEnabled) {
@@ -6253,7 +6296,9 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
               std::getenv("TRIAEVUM_KEEP_HUD") == nullptr) {
             mm3dAppliedHud = 3;
             Oot3dNativeGame::SetTriAevumHudParts(
-                {{76.0F, 114.0F, 244.0F, 142.0F, 0.40F, 0.732F, 0.36F}});
+                // As wide as the lower screen: French and Spanish are longer.
+                {{.SourceX0 = 0.0F, .SourceY0 = 114.0F, .SourceX1 = 320.0F, .SourceY1 = 142.0F,
+                  .DestinationY = 0.732F, .DestinationWidth = 0.36F * 320.0F / 168.0F, .CenterX = true}});
           }
           // File select (outside the play state, not in the list).
           constexpr uint32_t kFileSelectScreen = 0x006F79DCU;
@@ -6316,6 +6361,10 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
             std::getenv("TRIAEVUM_KEEP_HUD") == nullptr) {
           mm3dAppliedHud = 2;
           Oot3dNativeGame::SetTriAevumHudParts({});
+        }
+        if (mm3dButtonLabels && !noMinimap && minimapShown != mm3dButtonLabels->MinimapShown()) {
+          minimapShown = !minimapShown;
+          if (mm3dRestoration) Oot3dNativeGame::SetTriAevumHudParts(mm3dHudParts(minimapShown));
         }
         if (mm3dScreen == 1 && !mm3dRestoration && !returnToStart) {
           auto &memory = process.Memory();
@@ -6510,6 +6559,7 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
             // ... and the item slots' frames (535a...): in the merged menu they
             // were stray squares and circles over the world.
             lowerRule.ExcludedTextureHashes = {0x146825612BB556CAULL};
+            lowerRule.ExcludedTextureSizes.clear();  // the Map menu shows the area map
             if (std::getenv("TRIAEVUM_MENU_SLOT_FRAMES") == nullptr) {
               lowerRule.ExcludedTextureHashes.push_back(0x535A25B48E42E6BFULL);
             }
@@ -6567,10 +6617,18 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
       Oot3dNativeGame::SetTriAevumLowerScreenTouchRect(screenPlacements.Lower);
       Oot3dNativeGame::SetTriAevumLowerScreenTouchCrops(screenPlacements.LowerCrops);
     }
-    bool nativeFrontendTouchEnabled = foreignTitle ||
+    // F1 > Controls > Camera: the mouse turns MM3D's camera during gameplay
+    // instead of pointing at the lower screen (F2 gives the pointer back).
+    const bool mm3dMouseCamera =
+        foreignTitle && manifest->Title.Id == "mm3d" && mm3dScreen == 1 && mm3dAppliedHud != 2 &&
+        !mm3dGiveMenu && !singleScreen.MergedMenu && !singleScreen.LowerOverlay &&
+        singleScreen.InsetBlend <= 0.0F && controlConfigRuntime->Snapshot().Config.MouseCamera &&
+        !window.IsMouseCaptureReleased();
+    nativeControlPollingState.MouseCamera = mm3dMouseCamera;
+    bool nativeFrontendTouchEnabled = (foreignTitle && !mm3dMouseCamera) || (!foreignTitle &&
         ResolveNativeA32TouchInputEnabled(
             process.Memory(), uiLifecycleBridge,
-            nativeCandidateDispatch.TopScreenUiProfile);
+            nativeCandidateDispatch.TopScreenUiProfile));
     uint32_t topScreenNativeGameMode = UINT32_MAX;
     const bool topScreenGameplayInputMode =
         !foreignTitle &&
@@ -6648,6 +6706,29 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
                            presentationElapsedSeconds,
                            guestRefreshesDue != 0U,
                            nativeControlPollingState);
+    {
+      const auto &controls = controlConfigRuntime->Snapshot().Config;
+      float x = static_cast<float>(std::exchange(nativeControlPollingState.MouseCameraDeltaX, 0));
+      float y = -static_cast<float>(std::exchange(nativeControlPollingState.MouseCameraDeltaY, 0));
+      // TRIAEVUM_MOUSE_CAMERA_TEST=<x>,<y>: this much movement every host frame.
+      static const auto test = [] {
+        std::array<float, 2> value{};
+        if (const char *text = std::getenv("TRIAEVUM_MOUSE_CAMERA_TEST"))
+          std::sscanf(text, "%f,%f", &value[0], &value[1]);
+        return value;
+      }();
+      if (mm3dMouseCamera) {
+        x += test[0];
+        y -= test[1];
+      }
+      const float units = controls.MouseFreeCameraUnitsPerPixel * kMm3dMouseCameraStickUnits;
+      if (x != 0.0F) mm3dMouseCameraX.fetch_add(x * units);
+      if (y != 0.0F) mm3dMouseCameraY.fetch_add(controls.MouseCameraInvertY ? -y * units : y * units);
+      if (!mm3dMouseCamera) {
+        mm3dMouseCameraX = 0.0F;  // nothing left over for when gameplay resumes
+        mm3dMouseCameraY = 0.0F;
+      }
+    }
     if (physicalInputFrame.Exit) {
       window.Close();
       break;
@@ -6839,10 +6920,10 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
           guestRefreshIndex + 1U == guestRefreshIterations;
       if (advanceGuest) {
         if (guestRefreshIndex != 0U) {
-          nativeFrontendTouchEnabled = foreignTitle ||
+          nativeFrontendTouchEnabled = (foreignTitle && !mm3dMouseCamera) || (!foreignTitle &&
               ResolveNativeA32TouchInputEnabled(
                   process.Memory(), uiLifecycleBridge,
-                  nativeCandidateDispatch.TopScreenUiProfile);
+                  nativeCandidateDispatch.TopScreenUiProfile));
           topScreenNativeGameMode = UINT32_MAX;
           const bool refreshedTopScreenGameplayInputMode =
               !foreignTitle &&
@@ -6959,8 +7040,11 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
                                  &mm3dPreviousTitleActions, mm3dMenuCursor,
                                  std::find(shownLowerLayouts.begin(), shownLowerLayouts.end(),
                                            "MenuSchedule") != shownLowerLayouts.end())) {
-          minimapShown = !minimapShown;
-          Oot3dNativeGame::SetTriAevumHudParts(mm3dHudParts(minimapShown));
+          // (Applied where the HUD's state is resolved; F1 > Buttons shows it too.)
+          if (mm3dButtonLabels) {
+            mm3dButtonLabels->SetMinimapShown(!minimapShown);
+            mm3dButtonLabels->Save();
+          }
         }
         if (foreignTitle && manifest->Title.Id == "mm3d") {
           const auto &layouts = hostLowerLayoutNames();
@@ -8034,6 +8118,20 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
             if (!hudVisible) {
               screenPlacements.LowerCrops.clear();
             }
+            const bool mapLayerWanted =
+                hudLayerEnabled && std::any_of(screenPlacements.LowerCrops.begin(), screenPlacements.LowerCrops.end(),
+                                               [](const auto &crop) { return crop.Map; });
+            if (mapLayerWanted != mapLayerEnabled) {
+              mapLayerEnabled = mapLayerWanted;
+              mapLayerDrawsWhenEnabled = api.PicaHudLayerDrawCount(3U);
+              auto rule = lowerHudRule;
+              rule.Slot = 3U;
+              rule.Enabled = mapLayerWanted;
+              rule.OverlayColorPhysicalAddress = kMapLayerColorAddress;
+              rule.OverlayDepthPhysicalAddress = 0x18B80000U;
+              rule.ExcludedTextureSizes.clear();
+              api.SetPicaHudLayerRule(rule);
+            }
             if (hudLayerEnabled && !screenPlacements.LowerCrops.empty() &&
                 !cpuState.CpuNewest && lastLowerScreenTransfer.has_value()) {
               // Copy the HUD layer like the lower screen (same lines).
@@ -8044,6 +8142,19 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
                       api, *hudLayer, false, &error,
                       kVisualInterpolationRenderTargetNamespace)) {
                 hudLayer.reset();  // not drawn yet
+              }
+            }
+            std::optional<Oot3dNativeGame::Oot3dPicaDisplayTransferSubmission> mapLayer;
+            // (Not until it was drawn again: it still holds the map of when it was last on.)
+            if (hudLayer.has_value() && mapLayerEnabled &&
+                api.PicaHudLayerDrawCount(3U) != mapLayerDrawsWhenEnabled) {
+              mapLayer = *hudLayer;
+              mapLayer->InputPhysicalAddress = kMapLayerColorAddress;
+              mapLayer->OutputPhysicalAddress = kMapLayerColorAddress | 5U;
+              if (!Oot3dNativeGame::SubmitOot3dPicaVulkanDisplayTransfer(
+                      api, *mapLayer, false, &error,
+                      kVisualInterpolationRenderTargetNamespace)) {
+                mapLayer.reset();  // not drawn yet
               }
             }
             std::optional<Oot3dNativeGame::Oot3dPicaDisplayTransferSubmission> slotIconLayer;
@@ -8218,6 +8329,10 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
             }
             for (const auto &crop : screenPlacements.LowerCrops) {
               if (hudLayer.has_value()) {
+                const auto &layer = crop.Map ? mapLayer : hudLayer;
+                if (!layer.has_value()) {
+                  continue;
+                }
                 const Oot3dNativeGame::Oot3dPicaScreenPlacement placement{
                     Oot3d::Renderer::PicaPresentationMode::AlphaOverlay,
                     crop.Destination.X, crop.Destination.Y,
@@ -8227,7 +8342,7 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
                     crop.Source.X + crop.Source.Width,
                     crop.Source.Y + crop.Source.Height};
                 if (!Oot3dNativeGame::SubmitOot3dPicaVulkanDisplayTransfer(
-                        api, *hudLayer, true, &error,
+                        api, *layer, true, &error,
                         kVisualInterpolationRenderTargetNamespace,
                         placement.Mode, &placement)) {
                   throw std::runtime_error("HUD layer presentation failed: " + error);

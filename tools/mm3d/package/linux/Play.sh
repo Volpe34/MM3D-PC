@@ -27,6 +27,16 @@ if [[ -f lib/wayland/VERSION ]]; then
     libs="$libs:$PWD/lib/wayland"
   fi
 fi
+# Libraries GPU drivers load too (libz, libzstd, libcrypto...): the bundled one
+# only when the system has none. An older bundled copy would replace the one the
+# system's driver was built for, and Vulkan would then find no driver.
+for folder in lib/fallback/*/; do
+  [[ -d "$folder" ]] || continue
+  name="$(basename "$folder")"
+  rm -f "lib/$name"  # left by a version before v0.2.0
+  system_lib="$(ldconfig -p 2>/dev/null | awk -v name="$name" '$1 == name && /x86-64/ {print $NF; exit}')"
+  [[ -n "$system_lib" && -f "$system_lib" ]] || libs="$libs:$PWD/lib/fallback/$name"
+done
 export LD_LIBRARY_PATH="$libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 python3 setup/TriAevum/tools/mm3d/package/prepare_shaders.py "$PWD" || true
 shaders=()

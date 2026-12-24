@@ -23,6 +23,11 @@ target_compile_features(vulkan_present_dispatch_tests PRIVATE cxx_std_20)
 target_include_directories(vulkan_present_dispatch_tests PRIVATE ../include)
 add_test(NAME vulkan_present_dispatch_tests COMMAND vulkan_present_dispatch_tests)
 
+add_executable(window_placement_tests window_placement_tests.cpp)
+target_compile_features(window_placement_tests PRIVATE cxx_std_20)
+target_include_directories(window_placement_tests PRIVATE ../include)
+add_test(NAME window_placement_tests COMMAND window_placement_tests)
+
 if(TARGET SDL2::SDL2)
     add_executable(sdl_video_driver_policy_tests sdl_video_driver_policy_tests.cpp)
     target_compile_features(sdl_video_driver_policy_tests PRIVATE cxx_std_20)

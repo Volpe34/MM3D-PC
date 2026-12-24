@@ -66,7 +66,12 @@ pull requests are welcome.
   older ones may not load (in-game saves always carry over).
 - **Item button letters:** move and resize each item button's letter in
   **F1 → Buttons**, with sliders or by dragging it on screen (mouse wheel to
-  resize).
+  resize). The minimap can be turned off there too.
+- **Mouse camera:** move the camera with the mouse, with sensitivity and
+  inverted Y, in **F1 → Controls → Camera**. Off by default. While it is on,
+  the mouse does not point at the touch screen during play (F2 frees it).
+- **Picture:** brightness, contrast, saturation and gamma in
+  **F1 → Renderer → Display**.
 
 ## Requirements
 
@@ -82,7 +87,7 @@ pull requests are welcome.
 
 ## Install on Windows
 
-1. Download `MM3D-PC-Windows.zip` from Releases and extract it to a short,
+1. Download `MM3D-PC-v<version>-Windows.zip` from Releases and extract it to a short,
    writable folder such as `C:\Games\MM3D`. Do not use *Program Files*.
 2. Put your ROM in that folder (or drag it onto `Setup.bat`), then run
    `Setup.bat`.
@@ -93,7 +98,7 @@ pull requests are welcome.
 
 ## Install on Linux
 
-1. Download `MM3D-PC-Linux.tar.xz` from Releases and extract it.
+1. Download `MM3D-PC-v<version>-Linux.tar.xz` from Releases and extract it.
 2. Put your ROM in that folder and run `./Setup.sh`, or run
    `./Setup.sh /path/to/rom.3ds`. It needs only `python3`, which every
    desktop distribution has. It takes 10–40 minutes once.
