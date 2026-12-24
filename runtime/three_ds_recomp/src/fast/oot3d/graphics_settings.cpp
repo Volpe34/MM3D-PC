@@ -175,6 +175,7 @@ GraphicsSettings GraphicsSettingsService::PresetForCurrent(
     value.VSync = current.VSync;
     value.GuestThread = current.GuestThread;
     value.FovMultiplier = current.FovMultiplier;
+    value.Picture = current.Picture;
     value.TexturePacks = current.TexturePacks;
     value.Grass.Rules = current.Grass.Rules;
     value.GrassSavedPreset = current.GrassSavedPreset;
@@ -192,6 +193,13 @@ GraphicsSettingsValidation GraphicsSettingsService::Validate(
     value.InternalResolutionScale =
         std::clamp(value.InternalResolutionScale, 0.5F, 2.0F);
     value.FovMultiplier = std::clamp(value.FovMultiplier, 1.0F, 1.5F);
+    const auto pictureLevel = [](float level, float low) {
+        return std::isfinite(level) ? std::clamp(level, low, 2.0F) : 1.0F;
+    };
+    value.Picture.Brightness = pictureLevel(value.Picture.Brightness, 0.5F);
+    value.Picture.Contrast = pictureLevel(value.Picture.Contrast, 0.5F);
+    value.Picture.Saturation = pictureLevel(value.Picture.Saturation, 0.0F);
+    value.Picture.Gamma = pictureLevel(value.Picture.Gamma, 0.5F);
     value.TaaHistoryWeight =
         std::clamp(value.TaaHistoryWeight, 0.0F, 0.98F);
     value.TaaClampExpansion =

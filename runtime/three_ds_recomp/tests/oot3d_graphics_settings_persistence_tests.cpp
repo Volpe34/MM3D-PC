@@ -25,6 +25,7 @@ Fast::Oot3d::GraphicsSettings CompleteSettings() {
     settings.FrameRate = FrameRateMode::Interpolated3x;
     settings.VSync = false;
     settings.FovMultiplier = 1.32F;
+    settings.Picture = {1.2F, 0.9F, 1.4F, 0.8F};
     settings.TexturePacks.Azahar.DumpTextures = true;
     settings.TexturePacks.Azahar.LoadCustomTextures = true;
     settings.TexturePacks.Azahar.LoadDirectory =

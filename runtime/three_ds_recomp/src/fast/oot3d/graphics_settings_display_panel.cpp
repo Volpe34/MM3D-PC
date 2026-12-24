@@ -104,6 +104,16 @@ bool GraphicsSettingsPanel::DrawDisplaySettings(GraphicsSettings& settings, cons
                           "Same game, fewer frame-time spikes (most visible with VSync off).");
     }
 
+    ImGui::SeparatorText("Picture");
+    changed |= ImGui::SliderFloat("Brightness", &settings.Picture.Brightness, 0.5F, 2.0F, "%.2f");
+    changed |= ImGui::SliderFloat("Contrast", &settings.Picture.Contrast, 0.5F, 2.0F, "%.2f");
+    changed |= ImGui::SliderFloat("Saturation", &settings.Picture.Saturation, 0.0F, 2.0F, "%.2f");
+    changed |= ImGui::SliderFloat("Gamma", &settings.Picture.Gamma, 0.5F, 2.0F, "%.2f");
+    if (ImGui::Button("Reset picture")) {
+        settings.Picture = {};
+        changed = true;
+    }
+
     ImGui::SeparatorText("Motion and camera");
     const char* const frameRates[] = {
         "Original 30 FPS", "Interpolated 2x (60 FPS)",

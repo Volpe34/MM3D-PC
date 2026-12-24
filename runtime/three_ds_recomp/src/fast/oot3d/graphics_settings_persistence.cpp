@@ -1182,6 +1182,11 @@ SerializeGraphicsSettings(const GraphicsSettings& settings) {
         {"Presentation",
          {{"VSync", settings.VSync}, {"GuestThread", settings.GuestThread}}},
         {"Camera", {{"FovMultiplier", settings.FovMultiplier}}},
+        {"Picture",
+         {{"Brightness", settings.Picture.Brightness},
+          {"Contrast", settings.Picture.Contrast},
+          {"Saturation", settings.Picture.Saturation},
+          {"Gamma", settings.Picture.Gamma}}},
         {"TexturePacks",
          {
              {"Azahar",
@@ -1420,6 +1425,19 @@ GraphicsSettingsLoadResult DeserializeGraphicsSettings(
         ReadScalar(*camera, "FovMultiplier",
                    result.Value.FovMultiplier,
                    "Graphics.Camera.FovMultiplier", result);
+    }
+    // Optional: configs from before v0.2.0 have no picture settings.
+    if (const Json* picture = FindMember(document, "Picture")) {
+        const auto read = [&](const char* name, float& level) {
+            if (FindMember(*picture, name) != nullptr) {
+                ReadScalar(*picture, name, level,
+                           "Graphics.Picture." + std::string(name), result);
+            }
+        };
+        read("Brightness", result.Value.Picture.Brightness);
+        read("Contrast", result.Value.Picture.Contrast);
+        read("Saturation", result.Value.Picture.Saturation);
+        read("Gamma", result.Value.Picture.Gamma);
     }
     if (version >= 8U) {
         if (const Json* texturePacks =

@@ -132,6 +132,14 @@ void ApplyGrassQualityPreset(
     InteractiveGrassSettings& settings,
     GrassQuality quality) noexcept;
 
+// Adjustments of the final image; 1.0 leaves it as the game drew it.
+struct PictureSettings {
+    float Brightness = 1.0F;
+    float Contrast = 1.0F;
+    float Saturation = 1.0F;
+    float Gamma = 1.0F;
+};
+
 struct EffectsSettings {
     DirectionalShadowSettings DirectionalShadows;
     AmbientOcclusionMode AmbientOcclusion = AmbientOcclusionMode::Off;
@@ -202,6 +210,7 @@ struct GraphicsSettings {
     // smoother frames); TRIAEVUM_GUEST_THREAD=1/0 overrides it.
     bool GuestThread = false;
     float FovMultiplier = 1.0F;
+    PictureSettings Picture;
     InteractiveGrassSettings Grass;
     InteractiveGrassSettings GrassSavedPreset;
     EffectsSettings Effects;

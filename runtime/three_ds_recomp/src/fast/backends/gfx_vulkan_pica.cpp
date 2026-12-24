@@ -8916,6 +8916,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDisplayTransfer(
                 presentationPerspective};
         if (!Oot3d::ValidatePicaScanoutPolicyInput(scanoutPolicy)) {
             throw std::runtime_error(
+                presentationSettings.Picture,
                 "PICA scanout color policy is invalid");
         }
         const Oot3d::PicaScanoutPushConstants scanout =

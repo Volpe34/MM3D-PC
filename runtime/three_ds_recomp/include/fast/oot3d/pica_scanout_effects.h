@@ -23,9 +23,9 @@ struct PicaScanoutPushConstants {
     float OutlineOpacity = 0.85F;
     float OutlineNormalSensitivity = 1.0F;
     float ReflectionStrength = 0.65F;
-    float ReflectionMaxDistance = 1500.0F;
-    float ReflectionThickness = 8.0F;
-    float ReflectionEdgeFade = 0.08F;
+    float PictureBrightness = 1.0F;
+    float PictureContrast = 1.0F;
+    float PictureSaturation = 1.0F;
     uint32_t Reflections = 0;
     uint32_t ReflectionMaxSteps = 40;
     uint32_t HiZMipCount = 1;
@@ -36,8 +36,8 @@ struct PicaScanoutPushConstants {
     float ProjectionOffsetY = 0.0F;
     float NearPlane = 0.1F;
     float FarPlane = 1000.0F;
-    float ReflectionRoughnessBias = 0.0F;
-    float ReflectionNormalReject = 0.0F;
+    float PictureGamma = 1.0F;
+    float Reserved = 0.0F;
     uint32_t InputLinear = 0;
     uint32_t EncodeSrgb = 0;
     float OutlineSoftness = 1.0F;
@@ -59,6 +59,7 @@ struct PicaScanoutPolicyInput {
     SceneColorEncoding InputEncoding = SceneColorEncoding::Unknown;
     bool TargetSrgb = false;
     EffectsSettings Effects;
+    PictureSettings Picture;
     std::optional<PerspectiveViewState> Perspective;
 };
 
