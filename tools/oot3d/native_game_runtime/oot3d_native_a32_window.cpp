@@ -5424,7 +5424,8 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
   // MM3D lower-screen parts on the upper screen: hearts/magic, rupees, the
   // I/X/Y/II item slots and the area map as a minimap (lower-screen pixels
   // -> upper-screen place). N / ZL+Select show or hide the minimap.
-  bool minimapShown = std::getenv("TRIAEVUM_NO_MINIMAP") == nullptr;
+  static const bool noMinimap = std::getenv("TRIAEVUM_NO_MINIMAP") != nullptr;
+  bool minimapShown = !noMinimap && (mm3dButtonLabels == nullptr || mm3dButtonLabels->MinimapShown());
   const bool mm3dRestoration = manifest->Title.Variant == "restoration";
   // The slot buttons: the icon box on the lower screen (cut from a HUD layer
   // that leaves out the HUD atlas and the slot frames: the item icons
@@ -6344,6 +6345,10 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
             // Talking (Player state 0x40): the 3DS keeps the lower screen's
             // rupee counter in view (the bank, shops, bets).
             talking = (flags1 & 0x40U) != 0U;
+        if (mm3dButtonLabels && !noMinimap && minimapShown != mm3dButtonLabels->MinimapShown()) {
+          minimapShown = !minimapShown;
+          if (mm3dRestoration) Oot3dNativeGame::SetTriAevumHudParts(mm3dHudParts(minimapShown));
+        }
           }
           // Real time, not frames: uncapped presentation redraws the lower
           // screen only some frames, which blinked the minimap off and on.
@@ -7003,8 +7008,11 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
                                  &mm3dPreviousTitleActions, mm3dMenuCursor,
                                  std::find(shownLowerLayouts.begin(), shownLowerLayouts.end(),
                                            "MenuSchedule") != shownLowerLayouts.end())) {
-          minimapShown = !minimapShown;
-          Oot3dNativeGame::SetTriAevumHudParts(mm3dHudParts(minimapShown));
+          // (Applied where the HUD's state is resolved; F1 > Buttons shows it too.)
+          if (mm3dButtonLabels) {
+            mm3dButtonLabels->SetMinimapShown(!minimapShown);
+            mm3dButtonLabels->Save();
+          }
         }
         if (foreignTitle && manifest->Title.Id == "mm3d") {
           const auto &layouts = hostLowerLayoutNames();
