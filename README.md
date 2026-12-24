@@ -66,7 +66,12 @@ pull requests are welcome.
   older ones may not load (in-game saves always carry over).
 - **Item button letters:** move and resize each item button's letter in
   **F1 → Buttons**, with sliders or by dragging it on screen (mouse wheel to
-  resize).
+  resize). The minimap can be turned off there too.
+- **Mouse camera:** move the camera with the mouse, with sensitivity and
+  inverted Y, in **F1 → Controls → Camera**. Off by default. While it is on,
+  the mouse does not point at the touch screen during play (F2 frees it).
+- **Picture:** brightness, contrast, saturation and gamma in
+  **F1 → Renderer → Display**.
 
 ## Requirements
 

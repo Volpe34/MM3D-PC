@@ -48,7 +48,8 @@ Controls (controller, Xbox names; rebind in F1 > Controls)
   D-pad up = ocarina, D-pad down = masks, L3 = minimap,
   Back = items, Start = Bombers' Notebook, Start+A = settings, Start+B closes them.
   In the Notebook: X = schedule/events, Y = set the alarm, Back = the event's map.
-  Camera speed (right stick) and the F1 menu size: F1 > Controls.
+  Camera speed (right stick), mouse camera and the F1 menu size: F1 > Controls.
+  Minimap on/off: F1 > Buttons. Brightness, contrast...: F1 > Renderer > Display.
 
 Updating to a new version
   Extract the new release into a new folder and run Setup again with your ROM
