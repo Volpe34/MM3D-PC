@@ -82,7 +82,7 @@ pull requests are welcome.
 
 ## Install on Windows
 
-1. Download `MM3D-PC-Windows.zip` from Releases and extract it to a short,
+1. Download `MM3D-PC-v<version>-Windows.zip` from Releases and extract it to a short,
    writable folder such as `C:\Games\MM3D`. Do not use *Program Files*.
 2. Put your ROM in that folder (or drag it onto `Setup.bat`), then run
    `Setup.bat`.
@@ -93,7 +93,7 @@ pull requests are welcome.
 
 ## Install on Linux
 
-1. Download `MM3D-PC-Linux.tar.xz` from Releases and extract it.
+1. Download `MM3D-PC-v<version>-Linux.tar.xz` from Releases and extract it.
 2. Put your ROM in that folder and run `./Setup.sh`, or run
    `./Setup.sh /path/to/rom.3ds`. It needs only `python3`, which every
    desktop distribution has. It takes 10–40 minutes once.

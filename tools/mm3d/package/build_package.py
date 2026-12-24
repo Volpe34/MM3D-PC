@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Assemble the MM3D PC package (no game data: the player's ROM is required).
 
-usage: build_package.py --platform windows|linux --runtime <build dir> --out <folder>
+usage: build_package.py --platform windows|linux --runtime <build dir> --out <folder> [--version 0.2.0]
 
 The package holds the TriAevum runtime, the setup (Python pipeline, recipe of
 addresses/structure, support library) and launch scripts. Setup builds the
@@ -62,10 +62,15 @@ def main() -> int:
     parser.add_argument("--platform", choices=("windows", "linux"), required=True)
     parser.add_argument("--runtime", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--version", default="", help="release version: written to package.json, and the package "
+                        "is archived next to <out> as MM3D-PC-v<version>-Windows.zip or -Linux.tar.xz")
     parser.add_argument("--sdk", type=Path, default=Path.home() / "mm3d_pc/deps/steamrt4-sdk")
     parser.add_argument("--zig", type=Path, default=Path.home() / "mm3d_pc/deps/zig_dl/zig-x86_64-linux-0.17.0/zig")
     parser.add_argument("--nlohmann", type=Path, default=Path.home() / "mm3d_pc/deps/prefix/include")
     args = parser.parse_args()
+    version = args.version.removeprefix("v")
+    if version and not re.fullmatch(r"\d+(\.\d+)+[A-Za-z0-9.-]*", version):
+        parser.error(f"not a version: {args.version}")
     out = args.out.resolve()
     if out.exists():
         shutil.rmtree(out)
@@ -169,13 +174,19 @@ def main() -> int:
         package_licenses.windows(out, Path.home() / "mm3d_pc/deps")
     else:
         package_licenses.linux(out, args.sdk)
-    (out / "package.json").write_text(json.dumps({"platform": args.platform}, indent=1))
+    (out / "package.json").write_text(json.dumps(
+        {"platform": args.platform, **({"version": version} if version else {})}, indent=1))
     if windows:
         # cmd.exe mis-parses some LF-only batch files.
         for path in (out / "Setup.bat", out / "Play.bat", out / "BuildShaders.bat", out / "setup/setup.ps1", out / "README.txt"):
             text = path.read_bytes().replace(b"\r\n", b"\n")
             path.write_bytes(text.replace(b"\n", b"\r\n"))
     print("package:", out)
+    if version:
+        # The version in the name tells downloads apart; the folder inside keeps
+        # its plain name, so a new version still extracts over the old one.
+        name = out.parent / f"MM3D-PC-v{version}-{'Windows' if windows else 'Linux'}"
+        print("archive:", shutil.make_archive(str(name), "zip" if windows else "xztar", out.parent, out.name))
     return 0
 
 
