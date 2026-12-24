@@ -17,6 +17,7 @@ WINDOWS_DLLS = {
     "liblzma-5.dll": ["msys2:xz"],
     "libzstd.dll": ["msys2:zstd"],
     "zlib1.dll": ["msys2:zlib"],
+    "libz-1.dll": ["msys2:zlib"],  # its name since MSYS2 zlib 1.4
     "libzip.dll": ["msys2:libzip"],
     "libshaderc_shared.dll": ["msys2:shaderc", "msys2:glslang", "msys2:spirv-tools"],
     "libspdlog-1.17.dll": ["spdlog", "msys2:fmt"],
