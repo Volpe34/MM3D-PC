@@ -402,6 +402,10 @@ struct NativeWidescreenProjectionState {
   float CameraStickSpeed = 1.0F;
   // MM3D: F1 > Cheats, applied there too (once per game frame).
   Oot3dNativeGame::Mm3dCheats *Cheats = nullptr;
+  // MM3D: mouse movement for the camera (stick units; x right, y up), added
+  // by the host loop and used up by the next game frame.
+  std::atomic<float> *MouseCameraX = nullptr;
+  std::atomic<float> *MouseCameraY = nullptr;
   // MM3D: the layout draw manager's per-pass function (manager in r0, after
   // mm3d-dekui): the names of the layouts queued for the lower screen.
   uint32_t LayoutPassPc = 0;
@@ -2031,6 +2035,15 @@ void ApplyNativeWidescreenProjectionPolicy(
             memory.Write32(gctx + offset, std::bit_cast<uint32_t>(std::bit_cast<float>(bits) * runtime.CameraStickSpeed));
         }
       }
+      if (runtime.MouseCameraX != nullptr && runtime.MouseCameraY != nullptr) {
+        const std::pair<uint32_t, float> axes[]{{0x80U, runtime.MouseCameraX->exchange(0.0F)},
+                                                {0x84U, runtime.MouseCameraY->exchange(0.0F)}};
+        for (const auto &[offset, units] : axes) {
+          uint32_t bits = 0;
+          if (units != 0.0F && memory.Read32(gctx + offset, &bits))
+            memory.Write32(gctx + offset, std::bit_cast<uint32_t>(std::bit_cast<float>(bits) + units));
+        }
+      }
       if (runtime.Cheats != nullptr) Oot3dNativeGame::ApplyMm3dCheats(*runtime.Cheats, memory, gctx);
       static FILE *cameraSpeedTrace = [] {
         const char *path = std::getenv("TRIAEVUM_CAMERA_YAW_TRACE");
@@ -2992,6 +3005,10 @@ struct NativeControlPollingState {
       PendingPressedActions{};
   int64_t PendingMouseDeltaX = 0;
   int64_t PendingMouseDeltaY = 0;
+  // MM3D's mouse camera is on for this poll; the movement it collected.
+  bool MouseCamera = false;
+  int64_t MouseCameraDeltaX = 0;
+  int64_t MouseCameraDeltaY = 0;
   double PendingInputSeconds = 0.0;
   bool GameplayMouseOwned = false;
   uint64_t MouseEligiblePolls = 0;
@@ -3149,7 +3166,7 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
   }
 
   const bool sourceUsesMouse =
-      config.NativeAimSource == NativeMotionSource::Mouse ||
+      pollingState.MouseCamera || config.NativeAimSource == NativeMotionSource::Mouse ||
       config.NativeAimSource == NativeMotionSource::Automatic ||
       (topScreenUiProfile && topScreenFreeCameraEnabled &&
        (config.FreeCameraSource == NativeMotionSource::Mouse ||
@@ -3158,7 +3175,8 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
       nativeFrontendTouchEnabled, hostGuiVisible, config.MouseEnabled,
       sourceUsesMouse);
   const bool wasCaptured = window.IsMouseCaptured();
-  window.SetMouseCapture(gameplayMouseEligible && config.CaptureMouseInGameplay);
+  window.SetMouseCapture(gameplayMouseEligible &&
+                         (config.CaptureMouseInGameplay || pollingState.MouseCamera));
   window.SetCursorVisibility(!window.IsMouseCaptured());
   const bool gameplayMouseOwned = gameplayMouseEligible && !window.IsMouseCaptureReleased();
   bool mouseCaptureChanged =
@@ -3174,6 +3192,10 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
   const auto mouseDelta = window.GetMouseDelta();
   pollingState.MouseMovementPolls += mouseDelta.x != 0 || mouseDelta.y != 0 ? 1U : 0U;
   if (gameplayMouseOwned && !mouseCaptureChanged) {
+    if (pollingState.MouseCamera) {
+      pollingState.MouseCameraDeltaX += mouseDelta.x;
+      pollingState.MouseCameraDeltaY += mouseDelta.y;
+    }
     pollingState.PendingMouseDeltaX += mouseDelta.x;
     pollingState.PendingMouseDeltaY += mouseDelta.y;
     if (guestRefreshWillConsume) {
@@ -3638,6 +3660,12 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
   // MM3D's F1 > Warp and F1 > Buttons.
   std::shared_ptr<Oot3dNativeGame::Mm3dWarpRequest> mm3dWarpRequest;
   std::shared_ptr<Oot3dNativeGame::Mm3dButtonLabelEditor> mm3dButtonLabels;
+  // Mouse camera (MM3D): movement waiting for the next game frame, and the
+  // stick units of one pixel at sensitivity 1. The game turns 0.13 degrees per
+  // pixel at the default sensitivity (4), however fast the mouse moves.
+  std::atomic<float> mm3dMouseCameraX{0.0F};
+  std::atomic<float> mm3dMouseCameraY{0.0F};
+  constexpr float kMm3dMouseCameraStickUnits = 0.5F;
   std::shared_ptr<Oot3dNativeGame::Mm3dCheats> mm3dCheats;
   // A title other than OoT3D runs without the OoT3D ports, hooks and UI
   // semantics, which are all keyed by OoT3D code and data addresses.
@@ -3971,6 +3999,8 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
         blockEntryHooks.push_back(widescreenProjection.LayoutPassPc);
         widescreenProjection.PlayCalcPc = 0x0014F550U;  // GameState+0x104 of the play state
         widescreenProjection.Cheats = mm3dCheats.get();
+        widescreenProjection.MouseCameraX = &mm3dMouseCameraX;
+        widescreenProjection.MouseCameraY = &mm3dMouseCameraY;
         blockEntryHooks.push_back(widescreenProjection.PlayCalcPc);
         // TRIAEVUM_OBJECT_TRACE: object lookups that find nothing (tests).
         if (std::getenv("TRIAEVUM_OBJECT_TRACE") != nullptr) blockEntryHooks.push_back(0x001F55CCU);
@@ -6550,10 +6580,18 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
       Oot3dNativeGame::SetTriAevumLowerScreenTouchRect(screenPlacements.Lower);
       Oot3dNativeGame::SetTriAevumLowerScreenTouchCrops(screenPlacements.LowerCrops);
     }
-    bool nativeFrontendTouchEnabled = foreignTitle ||
+    // F1 > Controls > Camera: the mouse turns MM3D's camera during gameplay
+    // instead of pointing at the lower screen (F2 gives the pointer back).
+    const bool mm3dMouseCamera =
+        foreignTitle && manifest->Title.Id == "mm3d" && mm3dScreen == 1 && mm3dAppliedHud != 2 &&
+        !mm3dGiveMenu && !singleScreen.MergedMenu && !singleScreen.LowerOverlay &&
+        singleScreen.InsetBlend <= 0.0F && controlConfigRuntime->Snapshot().Config.MouseCamera &&
+        !window.IsMouseCaptureReleased();
+    nativeControlPollingState.MouseCamera = mm3dMouseCamera;
+    bool nativeFrontendTouchEnabled = (foreignTitle && !mm3dMouseCamera) || (!foreignTitle &&
         ResolveNativeA32TouchInputEnabled(
             process.Memory(), uiLifecycleBridge,
-            nativeCandidateDispatch.TopScreenUiProfile);
+            nativeCandidateDispatch.TopScreenUiProfile));
     uint32_t topScreenNativeGameMode = UINT32_MAX;
     const bool topScreenGameplayInputMode =
         !foreignTitle &&
@@ -6651,6 +6689,29 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
       static Clock::time_point startDownAt;
       static Clock::time_point startPulseUntil;
       const uint32_t startMask = Oot3dNativeGame::NativeA32HidButtonMask(Oot3dNativeGame::NativeA32HidButton::Start);
+    {
+      const auto &controls = controlConfigRuntime->Snapshot().Config;
+      float x = static_cast<float>(std::exchange(nativeControlPollingState.MouseCameraDeltaX, 0));
+      float y = -static_cast<float>(std::exchange(nativeControlPollingState.MouseCameraDeltaY, 0));
+      // TRIAEVUM_MOUSE_CAMERA_TEST=<x>,<y>: this much movement every host frame.
+      static const auto test = [] {
+        std::array<float, 2> value{};
+        if (const char *text = std::getenv("TRIAEVUM_MOUSE_CAMERA_TEST"))
+          std::sscanf(text, "%f,%f", &value[0], &value[1]);
+        return value;
+      }();
+      if (mm3dMouseCamera) {
+        x += test[0];
+        y -= test[1];
+      }
+      const float units = controls.MouseFreeCameraUnitsPerPixel * kMm3dMouseCameraStickUnits;
+      if (x != 0.0F) mm3dMouseCameraX.fetch_add(x * units);
+      if (y != 0.0F) mm3dMouseCameraY.fetch_add(controls.MouseCameraInvertY ? -y * units : y * units);
+      if (!mm3dMouseCamera) {
+        mm3dMouseCameraX = 0.0F;  // nothing left over for when gameplay resumes
+        mm3dMouseCameraY = 0.0F;
+      }
+    }
       const uint32_t aMask = Oot3dNativeGame::NativeA32HidButtonMask(Oot3dNativeGame::NativeA32HidButton::A);
       auto &buttons = physicalInputFrame.Hid.Buttons;
       const bool startDown = (buttons & startMask) != 0U;
@@ -6822,10 +6883,10 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
           guestRefreshIndex + 1U == guestRefreshIterations;
       if (advanceGuest) {
         if (guestRefreshIndex != 0U) {
-          nativeFrontendTouchEnabled = foreignTitle ||
+          nativeFrontendTouchEnabled = (foreignTitle && !mm3dMouseCamera) || (!foreignTitle &&
               ResolveNativeA32TouchInputEnabled(
                   process.Memory(), uiLifecycleBridge,
-                  nativeCandidateDispatch.TopScreenUiProfile);
+                  nativeCandidateDispatch.TopScreenUiProfile));
           topScreenNativeGameMode = UINT32_MAX;
           const bool refreshedTopScreenGameplayInputMode =
               !foreignTitle &&
