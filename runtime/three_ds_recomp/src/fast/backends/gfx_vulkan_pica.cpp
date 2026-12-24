@@ -4177,7 +4177,10 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                           texture.NativeContentHash) != rule.ExcludedTextureHashes.end() ||
                 std::find(rule.ExcludedTextureAddresses.begin(),
                           rule.ExcludedTextureAddresses.end(),
-                          texture.PhysicalAddress) != rule.ExcludedTextureAddresses.end();
+                          texture.PhysicalAddress) != rule.ExcludedTextureAddresses.end() ||
+                std::find(rule.ExcludedTextureSizes.begin(), rule.ExcludedTextureSizes.end(),
+                          std::pair<uint32_t, uint32_t>{texture.Width, texture.Height}) !=
+                    rule.ExcludedTextureSizes.end();
         }
         if (excluded) {
             continue;
@@ -4186,8 +4189,8 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
         moved = moved || rule.MoveDraws;
     }
     if (EnvSet_TRIAEVUM_VP_DEBUG()) {
-        std::fprintf(stderr, "   -> moved %d copy %d/%d/%d\n", moved ? 1 : 0, matches[0] ? 1 : 0,
-                     matches[1] ? 1 : 0, matches[2] ? 1 : 0);
+        std::fprintf(stderr, "   -> moved %d copy %d/%d/%d/%d\n", moved ? 1 : 0, matches[0] ? 1 : 0,
+                     matches[1] ? 1 : 0, matches[2] ? 1 : 0, matches[3] ? 1 : 0);
     }
     if (!moved) {
         if (!SubmitPicaDrawImpl(draw, error)) {
@@ -8913,10 +8916,10 @@ bool GfxRenderingAPIVulkan::SubmitPicaDisplayTransfer(
                 mSwapchainFormat == VK_FORMAT_B8G8R8A8_SRGB ||
                     mSwapchainFormat == VK_FORMAT_R8G8B8A8_SRGB,
                 presentationSettings.Effects,
+                presentationSettings.Picture,
                 presentationPerspective};
         if (!Oot3d::ValidatePicaScanoutPolicyInput(scanoutPolicy)) {
             throw std::runtime_error(
-                presentationSettings.Picture,
                 "PICA scanout color policy is invalid");
         }
         const Oot3d::PicaScanoutPushConstants scanout =

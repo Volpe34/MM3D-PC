@@ -68,7 +68,8 @@ void PlaceParts(const std::vector<TriAevumHudPart> &parts,
     // Positions are fractions of the upper screen; negative ones count from
     // the right/bottom edge.
     const float xUnit = part.HeightUnitsX ? upper.Height : upper.Width;
-    const float x = part.DestinationX >= 0.0F
+    const float x = part.CenterX ? upper.X + (upper.Width - destinationWidth) * 0.5F
+                    : part.DestinationX >= 0.0F
                         ? upper.X + part.DestinationX * xUnit
                         : upper.X + upper.Width + part.DestinationX * xUnit -
                               destinationWidth;
@@ -76,6 +77,7 @@ void PlaceParts(const std::vector<TriAevumHudPart> &parts,
                         ? upper.Y + part.DestinationY * upper.Height
                         : upper.Y + upper.Height + part.DestinationY * upper.Height -
                               destinationHeight;
+    crop.Map = part.Map;
     crop.Destination = Normalize({x, y, destinationWidth, destinationHeight}, width, height);
     (part.Upper ? (part.Fill ? placements.UpperFills : placements.UpperCrops)
                 : placements.LowerCrops)

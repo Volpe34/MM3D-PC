@@ -5449,7 +5449,8 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
     if (mm3dRestoration) {
       // Project Restoration draws the HUD on the upper screen itself.
       if (minimap) {
-        parts.push_back({66.0F, 40.0F, 256.0F, 204.0F, -0.015F, -0.16F, 0.36F});
+        parts.push_back({.SourceX0 = 66.0F, .SourceY0 = 40.0F, .SourceX1 = 256.0F, .SourceY1 = 204.0F,
+                         .DestinationX = -0.015F, .DestinationY = -0.16F, .DestinationWidth = 0.36F, .Map = true});
       }
       return parts;
     }
@@ -5470,7 +5471,8 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
       });
     }
     if (minimap) {
-      parts.push_back({66.0F, 40.0F, 256.0F, 204.0F, 0.015F, 0.16F, 0.36F});
+      parts.push_back({.SourceX0 = 66.0F, .SourceY0 = 40.0F, .SourceX1 = 256.0F, .SourceY1 = 204.0F,
+                       .DestinationX = 0.015F, .DestinationY = 0.16F, .DestinationWidth = 0.36F, .Map = true});
     }
     return parts;
   };
@@ -5518,6 +5520,15 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
   // with the button labels and the slot frames left out) for the slot buttons.
   constexpr uint32_t kSlotIconLayerColorAddress = 0x18F00000U;
   bool slotIconLayerApplied = false;
+  // Layer slot 3 holds the lower screen with the area map, for the minimap
+  // only: the map covers the whole lower screen, so in the other layers it
+  // showed behind the hearts, the rupees and the item icons. Its 512x1024
+  // sheet differs per area and is told apart by its size.
+  // (0x18A00005 is the frozen pause image.)
+  constexpr uint32_t kMapLayerColorAddress = 0x18B00000U;
+  const std::vector<std::pair<uint32_t, uint32_t>> kMapSheetSizes{{512U, 1024U}};
+  bool mapLayerEnabled = false;
+  uint64_t mapLayerDrawsWhenEnabled = 0;
   // The lower-screen HUD rule (gameplay exclusions; menus keep item icons).
   Fast::Renderer3ds::PicaHudLayerRule lowerHudRule;
   const bool hudLayerEnabled = foreignTitle && manifest->Title.Id == "mm3d" &&
@@ -5546,6 +5557,7 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
       }
       start = end + 1;
     }
+    rule.ExcludedTextureSizes = kMapSheetSizes;
     api.SetPicaHudLayerRule(rule);
     lowerHudRule = rule;
     if (mm3dSlotButtonsEnabled) {
@@ -6267,7 +6279,9 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
               std::getenv("TRIAEVUM_KEEP_HUD") == nullptr) {
             mm3dAppliedHud = 3;
             Oot3dNativeGame::SetTriAevumHudParts(
-                {{76.0F, 114.0F, 244.0F, 142.0F, 0.40F, 0.732F, 0.36F}});
+                // As wide as the lower screen: French and Spanish are longer.
+                {{.SourceX0 = 0.0F, .SourceY0 = 114.0F, .SourceX1 = 320.0F, .SourceY1 = 142.0F,
+                  .DestinationY = 0.732F, .DestinationWidth = 0.36F * 320.0F / 168.0F, .CenterX = true}});
           }
           // File select (outside the play state, not in the list).
           constexpr uint32_t kFileSelectScreen = 0x006F79DCU;
@@ -6331,6 +6345,10 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
           mm3dAppliedHud = 2;
           Oot3dNativeGame::SetTriAevumHudParts({});
         }
+        if (mm3dButtonLabels && !noMinimap && minimapShown != mm3dButtonLabels->MinimapShown()) {
+          minimapShown = !minimapShown;
+          if (mm3dRestoration) Oot3dNativeGame::SetTriAevumHudParts(mm3dHudParts(minimapShown));
+        }
         if (mm3dScreen == 1 && !mm3dRestoration && !returnToStart) {
           auto &memory = process.Memory();
           uint32_t context = 0, game = 0, type = 0, player = 0, flags1 = 0;
@@ -6345,10 +6363,6 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
             // Talking (Player state 0x40): the 3DS keeps the lower screen's
             // rupee counter in view (the bank, shops, bets).
             talking = (flags1 & 0x40U) != 0U;
-        if (mm3dButtonLabels && !noMinimap && minimapShown != mm3dButtonLabels->MinimapShown()) {
-          minimapShown = !minimapShown;
-          if (mm3dRestoration) Oot3dNativeGame::SetTriAevumHudParts(mm3dHudParts(minimapShown));
-        }
           }
           // Real time, not frames: uncapped presentation redraws the lower
           // screen only some frames, which blinked the minimap off and on.
@@ -6528,6 +6542,7 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
             // ... and the item slots' frames (535a...): in the merged menu they
             // were stray squares and circles over the world.
             lowerRule.ExcludedTextureHashes = {0x146825612BB556CAULL};
+            lowerRule.ExcludedTextureSizes.clear();  // the Map menu shows the area map
             if (std::getenv("TRIAEVUM_MENU_SLOT_FRAMES") == nullptr) {
               lowerRule.ExcludedTextureHashes.push_back(0x535A25B48E42E6BFULL);
             }
@@ -6674,26 +6689,6 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
                            presentationElapsedSeconds,
                            guestRefreshesDue != 0U,
                            nativeControlPollingState);
-    if (physicalInputFrame.Exit) {
-      window.Close();
-      break;
-    }
-    // Start+A (A is the PlayStation pad's cross): the F1 settings, driven by
-    // the controller (ImGui gamepad navigation; the game gets no pad input
-    // while they are open). Start+B (circle) closes them. Start is held
-    // back from the game for a moment so the combination does not also open
-    // the Notebook; a short Start press still reaches the game.
-    if (!inputTimeline.Enabled()) {
-      using Clock = std::chrono::steady_clock;
-      static bool padSettings = false;
-      static bool comboWasDown = false;
-      static bool closeComboWasDown = false;
-      static bool startWasDown = false;
-      static bool startHeldBack = false;
-      static bool waitStartRelease = false;
-      static Clock::time_point startDownAt;
-      static Clock::time_point startPulseUntil;
-      const uint32_t startMask = Oot3dNativeGame::NativeA32HidButtonMask(Oot3dNativeGame::NativeA32HidButton::Start);
     {
       const auto &controls = controlConfigRuntime->Snapshot().Config;
       float x = static_cast<float>(std::exchange(nativeControlPollingState.MouseCameraDeltaX, 0));
@@ -6717,6 +6712,26 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
         mm3dMouseCameraY = 0.0F;
       }
     }
+    if (physicalInputFrame.Exit) {
+      window.Close();
+      break;
+    }
+    // Start+A (A is the PlayStation pad's cross): the F1 settings, driven by
+    // the controller (ImGui gamepad navigation; the game gets no pad input
+    // while they are open). Start+B (circle) closes them. Start is held
+    // back from the game for a moment so the combination does not also open
+    // the Notebook; a short Start press still reaches the game.
+    if (!inputTimeline.Enabled()) {
+      using Clock = std::chrono::steady_clock;
+      static bool padSettings = false;
+      static bool comboWasDown = false;
+      static bool closeComboWasDown = false;
+      static bool startWasDown = false;
+      static bool startHeldBack = false;
+      static bool waitStartRelease = false;
+      static Clock::time_point startDownAt;
+      static Clock::time_point startPulseUntil;
+      const uint32_t startMask = Oot3dNativeGame::NativeA32HidButtonMask(Oot3dNativeGame::NativeA32HidButton::Start);
       const uint32_t aMask = Oot3dNativeGame::NativeA32HidButtonMask(Oot3dNativeGame::NativeA32HidButton::A);
       auto &buttons = physicalInputFrame.Hid.Buttons;
       const bool startDown = (buttons & startMask) != 0U;
@@ -8086,6 +8101,20 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
             if (!hudVisible) {
               screenPlacements.LowerCrops.clear();
             }
+            const bool mapLayerWanted =
+                hudLayerEnabled && std::any_of(screenPlacements.LowerCrops.begin(), screenPlacements.LowerCrops.end(),
+                                               [](const auto &crop) { return crop.Map; });
+            if (mapLayerWanted != mapLayerEnabled) {
+              mapLayerEnabled = mapLayerWanted;
+              mapLayerDrawsWhenEnabled = api.PicaHudLayerDrawCount(3U);
+              auto rule = lowerHudRule;
+              rule.Slot = 3U;
+              rule.Enabled = mapLayerWanted;
+              rule.OverlayColorPhysicalAddress = kMapLayerColorAddress;
+              rule.OverlayDepthPhysicalAddress = 0x18B80000U;
+              rule.ExcludedTextureSizes.clear();
+              api.SetPicaHudLayerRule(rule);
+            }
             if (hudLayerEnabled && !screenPlacements.LowerCrops.empty() &&
                 !cpuState.CpuNewest && lastLowerScreenTransfer.has_value()) {
               // Copy the HUD layer like the lower screen (same lines).
@@ -8096,6 +8125,19 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
                       api, *hudLayer, false, &error,
                       kVisualInterpolationRenderTargetNamespace)) {
                 hudLayer.reset();  // not drawn yet
+              }
+            }
+            std::optional<Oot3dNativeGame::Oot3dPicaDisplayTransferSubmission> mapLayer;
+            // (Not until it was drawn again: it still holds the map of when it was last on.)
+            if (hudLayer.has_value() && mapLayerEnabled &&
+                api.PicaHudLayerDrawCount(3U) != mapLayerDrawsWhenEnabled) {
+              mapLayer = *hudLayer;
+              mapLayer->InputPhysicalAddress = kMapLayerColorAddress;
+              mapLayer->OutputPhysicalAddress = kMapLayerColorAddress | 5U;
+              if (!Oot3dNativeGame::SubmitOot3dPicaVulkanDisplayTransfer(
+                      api, *mapLayer, false, &error,
+                      kVisualInterpolationRenderTargetNamespace)) {
+                mapLayer.reset();  // not drawn yet
               }
             }
             std::optional<Oot3dNativeGame::Oot3dPicaDisplayTransferSubmission> slotIconLayer;
@@ -8270,6 +8312,10 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
             }
             for (const auto &crop : screenPlacements.LowerCrops) {
               if (hudLayer.has_value()) {
+                const auto &layer = crop.Map ? mapLayer : hudLayer;
+                if (!layer.has_value()) {
+                  continue;
+                }
                 const Oot3dNativeGame::Oot3dPicaScreenPlacement placement{
                     Oot3d::Renderer::PicaPresentationMode::AlphaOverlay,
                     crop.Destination.X, crop.Destination.Y,
@@ -8279,7 +8325,7 @@ void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
                     crop.Source.X + crop.Source.Width,
                     crop.Source.Y + crop.Source.Height};
                 if (!Oot3dNativeGame::SubmitOot3dPicaVulkanDisplayTransfer(
-                        api, *hudLayer, true, &error,
+                        api, *layer, true, &error,
                         kVisualInterpolationRenderTargetNamespace,
                         placement.Mode, &placement)) {
                   throw std::runtime_error("HUD layer presentation failed: " + error);
