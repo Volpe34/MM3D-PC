@@ -72,6 +72,7 @@ def runtime_environment(install: Path) -> dict:
             libs.append(str(compat.parent))
         if (install / "lib/wayland/VERSION").is_file() and use_bundled_wayland(install / "lib/wayland"):
             libs.append(str(install / "lib/wayland"))
+        libs += bundled_fallbacks(install / "lib/fallback")
         env["LD_LIBRARY_PATH"] = os.pathsep.join(libs + [env.get("LD_LIBRARY_PATH", "")]).rstrip(os.pathsep)
     return env
 
@@ -94,6 +95,17 @@ def use_bundled_wayland(folder: Path) -> bool:
     version = lambda text: tuple(int(part) for part in re.findall(r"\d+", text))
     theirs = Path(found.group(1)).resolve().name.removeprefix("libwayland-client.so.")
     return version((folder / "VERSION").read_text()) > version(theirs)
+
+
+def bundled_fallbacks(folder: Path) -> list[str]:
+    """As Play.sh: the libraries GPU drivers share, only those the system does not have."""
+    listing = ldconfig_listing()
+    missing = []
+    for library in sorted(folder.glob("*/")):
+        found = re.search(rf"^\s*{re.escape(library.name)} \([^)]*x86-64[^)]*\) => (\S+)", listing, re.MULTILINE)
+        if not found or not Path(found.group(1)).is_file():
+            missing.append(str(library))
+    return missing
 
 
 def newer_libstdcxx(bundled: Path) -> bool:
