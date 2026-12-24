@@ -1,5 +1,7 @@
 #include "mm3d_cheats.h"
 
+#include "mm3d_code_addresses.h"
+
 #include "oot3d_native_a32_process.h"
 #include "recomp/a32_runtime.h"
 
@@ -417,6 +419,14 @@ void ApplyMm3dCheats(Mm3dCheats& cheats, oot3d::recomp::a32::MemoryBus& memory, 
     if (++bossTestFrames == 60)
         if (const char* list = std::getenv("TRIAEVUM_CHEATS"); list != nullptr && std::strstr(list, "boss=") != nullptr)
             cheats.FightBoss = std::atoi(std::strstr(list, "boss=") + 5);
+    // Tests: TRIAEVUM_CHEATS=...,items=<n> completes the quest after n frames
+    // of play (a new game wipes what the title demo was given).
+    static const int questFrame = [] {
+        const char* list = std::getenv("TRIAEVUM_CHEATS");
+        const char* items = list != nullptr ? std::strstr(list, "items=") : nullptr;
+        return items != nullptr ? std::atoi(items + 6) : 0;
+    }();
+    if (questFrame != 0 && bossTestFrames == questFrame) cheats.CompleteQuest = 31;
     ApplySaveCheats(cheats, memory);
     ApplyBossFight(cheats, memory, gctx);
     ApplyPlayerCheats(cheats, memory, gctx);
@@ -444,6 +454,7 @@ constexpr uint32_t kCallReturn = 0x60000000U;
 
 bool CallGuest(NativeA32Process& process, uint32_t entry, std::initializer_list<uint32_t> registers,
                std::initializer_list<float> floats, std::initializer_list<uint32_t> stack, uint32_t* result) {
+    entry = Mm3dCodeAddress(entry);
     auto state = process.PrimaryThreadState();
     auto& memory = process.Memory();
     // Well below the waiting main thread's stack pointer.

@@ -90,7 +90,7 @@ def main() -> int:
         # Wine runs with missing imports; Windows does not start. Check them all.
         subprocess.run(["python3", HERE / "check_pe_imports.py", out, deps / "llvm-mingw/bin/llvm-objdump"],
                        check=True)
-        for name in ("Setup.bat", "Play.bat", "BuildShaders.bat"):
+        for name in ("Setup.bat", "Play.bat", "BuildShaders.bat", "SetupRestoration.bat", "PlayRestoration.bat"):
             shutil.copy2(HERE / "windows" / name, out / name)
         (out / "setup").mkdir()
         shutil.copy2(HERE / "windows_setup/setup.ps1", out / "setup/setup.ps1")
@@ -115,7 +115,7 @@ def main() -> int:
             shutil.copy2(source, out / "lib/wayland" / name)
             if name == "libwayland-client.so.0":
                 (out / "lib/wayland/VERSION").write_text(source.name.removeprefix("libwayland-client.so.") + "\n")
-        for name in ("Setup.sh", "Play.sh", "BuildShaders.sh"):
+        for name in ("Setup.sh", "Play.sh", "BuildShaders.sh", "SetupRestoration.sh", "PlayRestoration.sh"):
             shutil.copy2(HERE / "linux" / name, out / name)
         (out / "setup").mkdir()
         for name in ("linux_setup.py", "zig-cxx", "zig-ar", "ld.lld"):
@@ -151,7 +151,8 @@ def main() -> int:
     package.mkdir(parents=True, exist_ok=True)
     for name in ("mm3d_setup.py", "prepare_shaders.py", "merge_pipelines.py", "shader_tour.py"):
         shutil.copy2(HERE / name, package / name)
-    shutil.copytree(HERE / "recipe", package / "recipe")
+    for name in ("recipe", "recipe_restoration"):
+        shutil.copytree(HERE / name, package / name)
     (package / "lib").mkdir()
     copy_tree(args.nlohmann / "nlohmann", package / "include/nlohmann", lambda p: True)
     if windows:
@@ -175,7 +176,7 @@ def main() -> int:
         {"platform": args.platform, **({"version": version} if version else {})}, indent=1))
     if windows:
         # cmd.exe mis-parses some LF-only batch files.
-        for path in (out / "Setup.bat", out / "Play.bat", out / "BuildShaders.bat", out / "setup/setup.ps1", out / "README.txt"):
+        for path in (*out.glob("*.bat"), out / "setup/setup.ps1", out / "README.txt"):
             text = path.read_bytes().replace(b"\r\n", b"\n")
             path.write_bytes(text.replace(b"\n", b"\r\n"))
     print("package:", out)

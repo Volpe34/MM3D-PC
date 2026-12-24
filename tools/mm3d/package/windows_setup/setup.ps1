@@ -2,6 +2,7 @@
 # compiler into tools\ (each checked against a pinned SHA-256), then builds the
 # game module from your ROM. Nothing of the game is downloaded; everything is
 # made from your own dump.
+param([string]$Rom, [switch]$Restoration)
 $ErrorActionPreference = 'Stop'
 # python.org, PyPI and GitHub need TLS 1.2 (not the default of older Windows PowerShell).
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -97,11 +98,12 @@ try {
   }
   $setupArgs = @("$root\setup\TriAevum\tools\mm3d\package\mm3d_setup.py", '--install', $root,
                  '--cxx', $clang, '--ar', "$root\tools\llvm-mingw\bin\llvm-ar.exe")
-  if ($args.Count -gt 0) { $setupArgs += @('--rom', $args[0]) }
+  if ($Rom) { $setupArgs += @('--rom', $Rom) }
+  if ($Restoration) { $setupArgs += '--restoration' }
   & $python @setupArgs
   if ($LASTEXITCODE -ne 0) { throw "setup failed (exit $LASTEXITCODE)" }
   Write-Host ""
-  Write-Host "[$(Get-Date -Format HH:mm:ss)] Setup complete. Start the game with Play.bat."
+  Write-Host "[$(Get-Date -Format HH:mm:ss)] Setup complete. Start the game with $(if ($Restoration) { 'PlayRestoration.bat' } else { 'Play.bat' })."
 } catch {
   Write-Host ""
   Write-Host "[$(Get-Date -Format HH:mm:ss)] SETUP FAILED: $_" -ForegroundColor Red

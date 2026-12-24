@@ -91,7 +91,8 @@ def main() -> int:
     if subprocess.run(arguments).returncode != 0:
         print(f"\n[{time.strftime('%H:%M:%S')}] SETUP FAILED. Send logs/setup.log to get help.")
         return 1
-    print(f"\n[{time.strftime('%H:%M:%S')}] Setup complete. Start the game with ./Play.sh")
+    play = "./PlayRestoration.sh" if "--restoration" in arguments else "./Play.sh"
+    print(f"\n[{time.strftime('%H:%M:%S')}] Setup complete. Start the game with {play}")
     return 0
 
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""make_recipe.py <mm3d work dir> [<setup work dir>]: refresh recipe/ from a
+"""make_recipe.py <mm3d work dir> [<setup work dir>] [--restoration]: refresh
+recipe/ (recipe_restoration/ for Project Restoration) from a
 converged translation (and the function selection of a finished setup).
 
 The recipe holds addresses and structure only: function entries and sizes,
@@ -29,8 +30,9 @@ def program_fingerprint(path: Path) -> str:
 
 
 def main() -> int:
-    work = Path(sys.argv[1])
-    recipe = HERE / "recipe"
+    arguments = [value for value in sys.argv[1:] if value != "--restoration"]
+    work = Path(arguments[0])
+    recipe = HERE / ("recipe_restoration" if "--restoration" in sys.argv else "recipe")
     recipe.mkdir(exist_ok=True)
     for name in FILES:
         shutil.copy2(work / name, recipe / name)
@@ -41,8 +43,8 @@ def main() -> int:
         json.dump({"format": "mm3d-call-sites-v1", "functions": [
             {"direct_calls": [{"site": s, "target": t} for s, t in calls]}]}, target, separators=(",", ":"))
     print(f"recipe: {len(calls)} call sites")
-    if len(sys.argv) > 2:
-        setup_work = Path(sys.argv[2])
+    if len(arguments) > 1:
+        setup_work = Path(arguments[1])
         selection = json.loads((setup_work / "mm3d_functions.json").read_text())
         selection.pop("dispatch_aliases", None)  # setup adds them from its thumb map
         selection["program_fingerprint"] = program_fingerprint(setup_work / "aot_program.json")

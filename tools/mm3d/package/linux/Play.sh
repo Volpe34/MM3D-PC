@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # Majora's Mask 3D (TriAevum PC port). F1 = settings, F11 = fullscreen.
 cd -- "$(dirname -- "$(readlink -f -- "$0")")"
-if [[ ! -f private/mm3d_title_aot.so ]]; then
-  echo "The game is not prepared yet: run ./Setup.sh first."; exit 1
+module=mm3d_title_aot manifest=process-manifest saves=savedata
+if [[ "${MM3D_VARIANT:-}" == restoration ]]; then  # PlayRestoration.sh
+  module=mm3d_restoration_title_aot manifest=process-manifest-restoration saves=savedata_restoration
+fi
+if [[ ! -f private/$module.so ]]; then
+  echo "The game is not prepared yet: run ./Setup${MM3D_VARIANT:+Restoration}.sh first."; exit 1
 fi
 mkdir -p logs data/shader_corpus/runs
 [[ -f logs/last_run.log ]] && mv -f logs/last_run.log logs/previous_run.log
@@ -45,9 +49,9 @@ if [[ -f data/shader_corpus/mm3d.o3ps && -f data/shader_corpus/all_pipelines.jso
            --pica-pipeline-manifest data/shader_corpus/all_pipelines.json --pica-pipeline-prewarm)
 fi
 stamp="$(date +%s)_$$"
-./TriAevum --title-plugin private/mm3d_title_aot.so --a32-process-manifest process-manifest.json \
+./TriAevum --title-plugin "private/$module.so" --a32-process-manifest "$manifest.json" \
   --resource-root resources --renderer nri --ui-profile oot3d --config data/config/TriAevum.json \
-  --gameplay-timing native30_interpolated --presentation-rate 60 --save-data data/savedata \
+  --gameplay-timing native30_interpolated --presentation-rate 60 --save-data "data/$saves" \
   --width 1280 --height 720 \
   --pica-effective-shader-inventory "data/shader_corpus/runs/${stamp}_shaders.json" \
   --pica-pipeline-inventory "data/shader_corpus/runs/${stamp}_pipelines.json" "${shaders[@]}" "$@" \

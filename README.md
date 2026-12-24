@@ -42,6 +42,11 @@ pull requests are welcome.
 - **Single screen.** The touch-screen HUD and menus are rearranged onto one
   screen and usable with a controller: items, masks, map, Bombers' Notebook,
   ocarina songs, bank, giving items.
+- **Project Restoration:** play with leoetlino's
+  [mod](https://restoration.zora.re) (faster Zora swimming, the original
+  Inverted Song of Time, reworked bosses, quick transformation buttons and
+  more), next to the original game. See
+  [Project Restoration](#project-restoration).
 - **Input:** controller, keyboard and mouse. Button prompts come in Xbox,
   DualShock, Nintendo, SNES and original 3DS styles.
 - **Game language:** English, French or Spanish (the three languages of the
@@ -103,6 +108,31 @@ pull requests are welcome.
    `./Setup.sh /path/to/rom.3ds`. It needs only `python3`, which every
    desktop distribution has. It takes 10–40 minutes once.
 3. Play with `./Play.sh`.
+
+## Project Restoration
+
+After the normal setup, run `SetupRestoration.bat` (Linux:
+`./SetupRestoration.sh`) once. It downloads
+[Project Restoration 1.5.9](https://github.com/leoetlino/project-restoration/releases/tag/v1.5.9)
+from its GitHub page, applies it to your own copy of the game and translates
+the result, which takes about as long as the first setup did. No Internet? Put
+`mm3d_project_restoration_v1.5.9-0-ge099fcc.7z` in the folder first.
+
+Then `PlayRestoration.bat` (`./PlayRestoration.sh`) starts the game with the
+mod and `Play.bat` still starts the original. The mod has its own saves, in
+`data/savedata_restoration`, which start as a copy of yours.
+
+With the mod, the D-pad does what the mod gives it:
+
+| Action | Button |
+| --- | --- |
+| Goron / Zora / Deku form | D-pad up / left / down |
+| Ocarina | D-pad right |
+| Fierce Deity form | ZR + D-pad up |
+| Change arrow type while aiming, fast swim on/off (hold A) | ZL |
+
+ZL and ZR have no controller button by default (keyboard: 2 and 1): choose one
+in **F1 → Controls**.
 
 ## Updating
 
@@ -217,7 +247,8 @@ Then run `tools/mm3d/package/audit_package.py <folder> <code.bin> <romfs.bin>`.
 It fails if any byte run of the game is found in the package.
 
 **Recipe.** Regenerate it from a converged translation with
-`tools/mm3d/package/make_recipe.py <work dir>`.
+`tools/mm3d/package/make_recipe.py <work dir>` (`--restoration` for Project
+Restoration's, in `recipe_restoration/`).
 
 ## Credits
 
@@ -238,8 +269,10 @@ It fails if any byte run of the game is found in the package.
 - **[aoiacee](https://github.com/aoiacee)**, for the fix that keeps the F1
   grass on the ground while the camera moves (issue #7), and for helping me
   understand the grass problem.
-- **Project Restoration** and the MM3D decompilation/randomizer projects, for
-  game structure research.
+- **[Project Restoration](https://github.com/leoetlino/project-restoration)**
+  by **leoetlino** (GPL-2.0-or-later), the mod `SetupRestoration` adds. It is
+  downloaded from its release page; it is not redistributed here.
+- The MM3D decompilation/randomizer projects, for game structure research.
 - **Nintendo** and **Grezzo**, who made the game. This is a fan project, not
   affiliated with or endorsed by Nintendo.
 

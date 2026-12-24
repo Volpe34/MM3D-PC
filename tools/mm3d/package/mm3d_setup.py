@@ -7,7 +7,11 @@ translates its code into a native title module with the bundled recipe
 the files the runtime needs.
 
 usage: mm3d_setup.py --install <folder> [--rom <file.3ds|.cci>]
-                     --cxx <clang++> --ar <llvm-ar> [--jobs N]
+                     --cxx <clang++> --ar <llvm-ar> [--jobs N] [--restoration]
+
+--restoration adds the game with Project Restoration to a finished setup: the
+mod is downloaded from its GitHub release (or read from the folder), applied to
+the player's own code and translated the same way, next to the original.
 """
 from __future__ import annotations
 
@@ -24,6 +28,7 @@ import tarfile
 import tempfile
 import time
 import urllib.request
+import zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -243,9 +248,9 @@ def extract(rom: Path, game: Path) -> None:
              "'decrypted' option or a decryption tool) and run Setup again.")
 
 
-def prepare_work(work: Path) -> None:
+def prepare_work(work: Path, recipe: Path = RECIPE) -> None:
     work.mkdir(parents=True, exist_ok=True)
-    for item in RECIPE.iterdir():
+    for item in recipe.iterdir():
         if item.name.endswith(".xz"):
             target = work / item.name[:-3]
             if not target.exists():
@@ -264,8 +269,8 @@ def prepare_work(work: Path) -> None:
         shutil.copy2(work / "call_sites.json", work / "aot_program.json")
 
 
-def known_selection(program_path: Path) -> dict | None:
-    recipe = RECIPE / "selection.json.xz"
+def known_selection(program_path: Path, recipe_folder: Path = RECIPE) -> dict | None:
+    recipe = recipe_folder / "selection.json.xz"
     if not recipe.is_file():
         return None
     with lzma.open(recipe, "rt") as source:
@@ -276,9 +281,9 @@ def known_selection(program_path: Path) -> dict | None:
     return selection if actual == expected else None
 
 
-def translate(work: Path, game: Path) -> None:
+def translate(work: Path, game: Path, recipe: Path = RECIPE, extra_env: dict | None = None) -> None:
     python = sys.executable
-    env = dict(os.environ, MM3D_WORK=str(work))
+    env = dict(os.environ, MM3D_WORK=str(work), **(extra_env or {}))
     for attempt in range(1, 5):
         step(f"Translating the game code (pass {attempt})")
         shutil.copy2(work / "aot_program.json", work / "aot_program_callsites.json")
@@ -292,13 +297,15 @@ def translate(work: Path, game: Path) -> None:
              "--inventory", work / "mm3d_inventory.csv", "--boundary-audit", work / "empty_boundary_audit.csv",
              "--executable-size", "0x51d000", "--output", work / "aot_program.json", "--force"], env=env)
         program = json.loads((work / "aot_program.json").read_text())
-        unresolved = [e for f in program["functions"] for e in f["unresolved_static_edges"]]
+        # Calls that never return (abort, throw) followed by data have no return point.
+        unresolved = [e for f in program["functions"] for e in f["unresolved_static_edges"]
+                      if not ("MM3D_ALLOW_NORETURN_RESUMES" in env and e["kind"] == "resume")]
         if not unresolved and program["counts"]["unclaimed_blocks"] == 0:
             break
     else:
         fail("The code translation did not converge (unexpected for a supported ROM).")
     step("Selecting functions")
-    known = known_selection(work / "aot_program.json")
+    known = known_selection(work / "aot_program.json", recipe)
     if known is not None:
         # The translation gave exactly the program the recipe's selection was made
         # from: the selection (hours with Python on some Windows PCs) is known.
@@ -328,6 +335,146 @@ def compile_title(work: Path, args, platform: str) -> Path:
     return plugins[-1]
 
 
+# Project Restoration 1.5.9 by leoetlino (GPL-2.0-or-later), from its GitHub
+# release, never redistributed here: its v1.1 patch holds pieces of the game.
+RESTORATION_NAME = "mm3d_project_restoration_v1.5.9-0-ge099fcc.7z"
+RESTORATION = ("https://github.com/leoetlino/project-restoration/releases/download/v1.5.9/" + RESTORATION_NAME,
+               "c575c1beeae8f7c68fc1126061b0f70d29cd9d0f5dd5697f53b83835638eca32")
+RESTORATION_CODE = "f3d8b649adeaef0eab43288726a824f607d301bbf5a1b48ff9873404e241be3f"  # code.bin with the patch
+RESTORATION_RECIPE = HERE / "recipe_restoration"
+# The mod's own code (after .bss) and its hooks' stubs run too; the converted
+# Thumb code goes above both.
+RESTORATION_ENV = {"MM3D_SYNTH_BASE": "0x900000", "MM3D_EXTRA_EXEC": "0x7cf000-0x7e2e78,0x8762b0-0x876364",
+                   "MM3D_ALLOW_NORETURN_RESUMES": "1"}
+
+
+def apply_bps(patch: bytes, source: bytes) -> bytes:
+    """Apply a BPS patch (its checksums cover the patch, the source and the result)."""
+    if patch[:4] != b"BPS1" or zlib.crc32(patch[:-4]) != int.from_bytes(patch[-4:], "little"):
+        raise ValueError("damaged patch")
+    position = 4
+
+    def number() -> int:
+        nonlocal position
+        value, shift = 0, 1
+        while True:
+            byte = patch[position]
+            position += 1
+            value += (byte & 0x7F) * shift
+            if byte & 0x80:
+                return value
+            shift <<= 7
+            value += shift
+
+    source_size, target_size, metadata = number(), number(), number()
+    position += metadata
+    if len(source) != source_size or zlib.crc32(source) != int.from_bytes(patch[-12:-8], "little"):
+        raise ValueError("the patch is for another game version")
+    out = bytearray()
+    source_at = target_at = 0
+    while position < len(patch) - 12:
+        action = number()
+        length = (action >> 2) + 1
+        if action & 3 == 0:
+            out += source[len(out):len(out) + length]
+        elif action & 3 == 1:
+            out += patch[position:position + length]
+            position += length
+        else:
+            offset = number()
+            offset = -(offset >> 1) if offset & 1 else offset >> 1
+            if action & 3 == 2:
+                source_at += offset
+                out += source[source_at:source_at + length]
+                source_at += length
+            else:
+                target_at += offset
+                for _ in range(length):
+                    out.append(out[target_at])
+                    target_at += 1
+    if len(out) != target_size or zlib.crc32(out) != int.from_bytes(patch[-8:-4], "little"):
+        raise ValueError("the patch gave an unexpected result")
+    return bytes(out)
+
+
+def prepare_restoration(install: Path, game: Path) -> Path:
+    """The patched code.bin and exheader.bin, in game/restoration."""
+    folder = game / "restoration"
+    if (folder / "code.bin").is_file() and sha256(folder / "code.bin") == RESTORATION_CODE:
+        print("  already prepared")
+        return folder
+    tools = install / "tools"
+    tools.mkdir(exist_ok=True)
+    archive = install / RESTORATION_NAME
+    downloaded = tools / RESTORATION_NAME
+    try:
+        if not archive.is_file() or sha256(archive) != RESTORATION[1]:
+            archive = downloaded
+            if not archive.is_file() or sha256(archive) != RESTORATION[1]:
+                print("  downloading Project Restoration 1.5.9 by leoetlino (github.com/leoetlino/project-restoration)")
+                download(*RESTORATION, archive)
+        with tempfile.TemporaryDirectory(dir=tools) as temporary:
+            subprocess.run([str(seven_zip(tools)), "x", "-y", f"-o{temporary}", str(archive)], check=True,
+                           stdout=subprocess.DEVNULL)
+            patch = Path(temporary) / "v110/citra"
+            code = apply_bps((patch / "code.bps").read_bytes(), (game / "code.bin").read_bytes())
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "code.bin").write_bytes(code)
+            shutil.copy2(patch / "exheader.bin", folder / "exheader.bin")
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        fail(f"Project Restoration could not be prepared: {error}\n  You can download {RESTORATION_NAME} yourself from\n"
+             "  https://github.com/leoetlino/project-restoration/releases, put it in this folder and try again.")
+    if sha256(folder / "code.bin") != RESTORATION_CODE:
+        fail("Project Restoration gave an unexpected code.bin.")
+    return folder
+
+
+def write_manifest(install: Path, code: Path, game: Path, manifest: Path, title: dict) -> None:
+    run([sys.executable, REPO / "tools/oot3d/native_a32_runtime/build_process_manifest.py",
+         "--exheader", code / "exheader.bin", "--code-bin", code / "code.bin",
+         "--romfs-image", game / "romfs.bin", "--output", manifest])
+    data = json.loads(manifest.read_text())
+    data["title"] = title
+
+    def relative(value):
+        # Paths relative to the folder (Play starts there), so it can be moved.
+        if isinstance(value, dict):
+            return {key: relative(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [relative(item) for item in value]
+        if isinstance(value, str) and Path(value).is_absolute():
+            try:
+                return Path(value).resolve().relative_to(install).as_posix()
+            except (ValueError, OSError):
+                return value
+        return value
+    manifest.write_text(json.dumps(relative(data), indent=1))
+
+
+def add_restoration(install: Path, game: Path, args, platform: str, started: float) -> int:
+    step("Preparing Project Restoration")
+    code = prepare_restoration(install, game)
+    work = install / "work_restoration"
+    prepare_work(work, RESTORATION_RECIPE)
+    translate(work, code, RESTORATION_RECIPE, RESTORATION_ENV)
+    plugin = compile_title(work, args, platform)
+    (install / "private").mkdir(exist_ok=True)
+    target = install / "private" / f"mm3d_restoration_title_aot{plugin.suffix}"
+    shutil.copy2(plugin, target)
+    step("Writing the process manifest")
+    write_manifest(install, code, game, install / "process-manifest-restoration.json",
+                   {**TITLE, "variant": "restoration"})
+    # Its own saves, starting from a copy of the original game's.
+    saves = install / "data/savedata_restoration"
+    if not saves.exists():
+        if (install / "data/savedata").is_dir():
+            shutil.copytree(install / "data/savedata", saves)
+        else:
+            saves.mkdir(parents=True)
+    step(f"Project Restoration ready in {round((time.time() - started) / 60)} minutes. Start it with PlayRestoration.")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--install", type=Path, required=True)
@@ -336,6 +483,7 @@ def main() -> int:
     parser.add_argument("--ar", type=Path, required=True)
     parser.add_argument("--jobs", type=int, default=default_jobs())
     parser.add_argument("--no-shader-tour", action="store_true")
+    parser.add_argument("--restoration", action="store_true")
     parser.add_argument("--target", choices=("mingw", "linux"),
                         default="mingw" if sys.platform == "win32" else "linux")
     args = parser.parse_args()
@@ -368,6 +516,9 @@ def main() -> int:
               "  unmodified game: no mods or patches (Project Restoration, texture packs\n"
               "  in the ROM...), USA v1.1 base game merged with its update.")
 
+    if args.restoration:
+        return add_restoration(install, game, args, platform, started)
+
     work = install / "work"
     step("Preparing the translation recipe")
     prepare_work(work)
@@ -380,26 +531,7 @@ def main() -> int:
 
     step("Writing the process manifest")
     manifest = install / "process-manifest.json"
-    run([sys.executable, REPO / "tools/oot3d/native_a32_runtime/build_process_manifest.py",
-         "--exheader", game / "exheader.bin", "--code-bin", game / "code.bin",
-         "--romfs-image", game / "romfs.bin", "--output", manifest])
-    data = json.loads(manifest.read_text())
-    data["title"] = TITLE
-
-    def relative(value):
-        # Paths relative to the folder (Play starts there), so it can be moved.
-        if isinstance(value, dict):
-            return {key: relative(item) for key, item in value.items()}
-        if isinstance(value, list):
-            return [relative(item) for item in value]
-        if isinstance(value, str) and Path(value).is_absolute():
-            try:
-                return Path(value).resolve().relative_to(install).as_posix()
-            except (ValueError, OSError):
-                return value
-        return value
-    data = relative(data)
-    manifest.write_text(json.dumps(data, indent=1))
+    write_manifest(install, game, game, manifest, TITLE)
     step("Button prompt textures")
     install_button_styles(install)
     for folder in ("data/config", "data/savedata", "data/textures", "logs"):

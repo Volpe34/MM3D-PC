@@ -37,6 +37,16 @@ Play
   The first minutes may stutter briefly while shaders are compiled for your
   GPU; they are kept for the next sessions.
 
+Project Restoration (leoetlino's mod, optional)
+  After Setup, run SetupRestoration.bat (Linux: ./SetupRestoration.sh) once. It
+  downloads the mod from its GitHub page and prepares it (as long as Setup).
+  Then PlayRestoration.bat (./PlayRestoration.sh) starts the game with the mod,
+  and Play.bat the original. Its saves are in data\savedata_restoration (they
+  start as a copy of yours).
+  D-pad up/left/down = Goron/Zora/Deku form, right = ocarina, ZR + up = Fierce
+  Deity, ZL = change arrow while aiming. Choose buttons for ZL and ZR in
+  F1 > Controls (keyboard: 2 and 1).
+
 HD texture packs
   Copy an Azahar/Citra texture pack (the contents of its title folder) into
   data\textures. With enough RAM, turn on F1 > Textures > Preload custom

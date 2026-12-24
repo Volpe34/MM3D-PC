@@ -1,5 +1,7 @@
 #include "oot3d_native_pica_composition.h"
 
+#include "mm3d_code_addresses.h"
+
 #include "oot3d_typed_gameplay_bridge.h"
 #include "recomp/a32_runtime.h"
 
@@ -215,8 +217,8 @@ std::span<const uint32_t> Oot3dNativePicaCompositionHookPcs() noexcept {
 }
 
 std::span<const uint32_t> Mm3dNativePicaCompositionHookPcs() noexcept {
-    static constexpr std::array kHooks{kMm3dModelDrawEntry, kMm3dPrimitiveSetDrawEntry,
-                                       kMm3dModelDrawReturn};
+    static const std::array kHooks{Mm3dCodeAddress(kMm3dModelDrawEntry), Mm3dCodeAddress(kMm3dPrimitiveSetDrawEntry),
+                                   Mm3dCodeAddress(kMm3dModelDrawReturn)};
     return kHooks;
 }
 
@@ -287,7 +289,7 @@ void Oot3dNativePicaCompositionTracker::CloseMm3dPart(uint32_t end) {
 void Oot3dNativePicaCompositionTracker::ObserveMm3dBlockEntry(
     uint32_t pc, const oot3d::recomp::a32::GuestState& state,
     oot3d::recomp::a32::MemoryBus& memory) {
-    if (pc == kMm3dPrimitiveSetDrawEntry) {
+    if (pc == Mm3dCodeAddress(kMm3dPrimitiveSetDrawEntry)) {
         static const bool disabled = std::getenv("TRIAEVUM_NO_MODEL_POSES") != nullptr;
         uint32_t cursor = 0U;
         if (disabled || !mActiveModelDraw.has_value() || state.r[0] != mActiveModelDraw->Model ||
@@ -331,11 +333,11 @@ void Oot3dNativePicaCompositionTracker::ObserveMm3dBlockEntry(
         draw.Part = std::move(skinning);
         return;
     }
-    if (pc == kMm3dModelDrawEntry) {
+    if (pc == Mm3dCodeAddress(kMm3dModelDrawEntry)) {
         ++mStats.ModelDrawEntries;
         mActiveModelDraw.reset();
         uint32_t cursor = 0U;
-        if (state.r[14] != kMm3dModelDrawReturn ||
+        if (state.r[14] != Mm3dCodeAddress(kMm3dModelDrawReturn) ||
             !memory.Read32(kMm3dCommandListCursorAddress, &cursor)) {
             ++mStats.ReadFailures;
             return;
@@ -359,7 +361,7 @@ void Oot3dNativePicaCompositionTracker::ObserveMm3dBlockEntry(
         mActiveModelDraw = ActiveModelDraw{state.r[0], cursor};
         return;
     }
-    if (pc != kMm3dModelDrawReturn || !mActiveModelDraw.has_value()) {
+    if (pc != Mm3dCodeAddress(kMm3dModelDrawReturn) || !mActiveModelDraw.has_value()) {
         return;
     }
     uint32_t end = 0U;
