@@ -25,7 +25,7 @@ set SHADERS=
 if exist data\shader_corpus\mm3d.o3ps if exist data\shader_corpus\all_pipelines.json set SHADERS=--pica-aot-shader-pack data\shader_corpus\mm3d.o3ps --pica-pipeline-manifest data\shader_corpus\all_pipelines.json --pica-pipeline-prewarm
 if not exist data\shader_corpus\runs mkdir data\shader_corpus\runs
 set STAMP=%RANDOM%%RANDOM%
-TriAevum.exe --title-plugin private\%MODULE%.dll --a32-process-manifest %MANIFEST%.json ^
+.\TriAevum.exe --title-plugin private\%MODULE%.dll --a32-process-manifest %MANIFEST%.json ^
   --resource-root resources --renderer nri --ui-profile oot3d --config data\config\TriAevum.json ^
   --gameplay-timing native30_interpolated --presentation-rate 60 --save-data data\%SAVES% ^
   --width 1280 --height 720 ^
