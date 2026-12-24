@@ -136,10 +136,7 @@ def main() -> int:
             "GPL-3.0 with the GCC Runtime Library Exception (see\n"
             "https://www.gnu.org/licenses/gcc-exception-3.1.html).\n")
     (out / "resources").mkdir()
-    shutil.copy2(REPO / "runtime/three_ds_recomp/resources/gamecontrollerdb.txt"
-                 if (REPO / "runtime/three_ds_recomp/resources/gamecontrollerdb.txt").exists()
-                 else Path.home() / "mm3d_pc/play/mm3d_tri/resources/gamecontrollerdb.txt",
-                 out / "resources/gamecontrollerdb.txt")
+    shutil.copy2(REPO / "runtime/triaevum_resources/gamecontrollerdb.txt", out / "resources/gamecontrollerdb.txt")
 
     # Setup: the TriAevum tool trees the pipeline runs from.
     tree = out / "setup/TriAevum"
